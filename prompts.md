@@ -1,0 +1,313 @@
+# Khata Grid — Claude Code Execution Prompts
+
+**Purpose:** This file is the single execution queue for Claude Code. Read it before every task and execute only the next eligible item. The goal is a production-ready SaaS, not merely a compiling prototype.
+
+**Project:** `d:\SSD DATA\Projects\Khata_Grid`
+
+**Non-negotiable rule:** Work incrementally. Complete one named step, report the evidence, and STOP. Never start the next step automatically, even if the current step succeeds. Continue only after the user reviews the report and explicitly says `APPROVE NEXT STEP`.
+
+---
+
+## 1. How to use this file
+
+At the start of every Claude Code session:
+
+1. Read `CLAUDE.md`, `docs/DEVELOPMENT_STANDARD.md`, this file, `README.md`, `context.md`, `architecture.md`, `tech.md`, `db.md`, `roadmap.md`, `docs/decisions.md`, and the current phase plan.
+2. Check `git status`, current branch, latest commits, and the execution status recorded in this file and `docs/phase-0b-plan.md`.
+3. Identify the **first item whose status is READY**. Do not skip ahead.
+4. Check that all prerequisites and required decisions are approved. If not, stop and ask only for the missing approval or clarification.
+5. Execute only that item. Follow the mandatory development standard.
+6. Run the checks required by that item. Do not claim a check passed unless it was actually run and its result is available.
+7. Update this file and the relevant project documentation with the actual outcome. Do not rewrite historical records.
+8. Provide the completion report format in Section 4 and STOP.
+
+Do not treat approval of a plan as approval of every decision in it. Only decisions explicitly listed as approved in `docs/decisions.md` and confirmed by the user are approved.
+
+### User commands
+
+- `REVIEW` — explain the current state and the next proposed action; make no changes.
+- `APPROVE NEXT STEP` — execute only the next READY item.
+- `REVISE` — revise the proposed plan or decision; do not implement until approved.
+- `STOP` — stop work immediately, preserve the current state, and report it.
+- `STATUS` — report progress, pending decisions, risks, and the next eligible item.
+
+Do not interpret silence, a successful test, or an earlier approval as permission to continue.
+
+---
+
+## 2. Product and engineering guardrails
+
+### Product scope
+
+Khata Grid is a modern, beginner-friendly, Tally-style accounting and inventory SaaS. It is a clean-room implementation: learn from common accounting workflows, but do not reverse-engineer or copy proprietary Tally formats, code, or TDL.
+
+- Responsive web application first.
+- India-first; INR default; GST-ready, but do not claim GST compliance without current-rule verification and qualified CA review.
+- One company is one accounting tenant.
+- A user may belong to multiple companies and switch between them.
+- No CA-firm layer in MVP; keep the design extensible for a future firm-level layer.
+- Full double-entry accounting.
+- Perpetual inventory initially; valuation policy remains a separately gated decision.
+- No paid upgrades, new spend, hosted production deployment, or external resource creation without explicit user approval.
+
+### Approved decisions
+
+These are the only decisions currently approved:
+
+- **D-008:** Posted vouchers are not edited in place. Correct them with a reversal and a replacement linked to the original; preserve the original and audit history.
+- **D-017:** One company per accounting tenant; users may belong to multiple companies and switch; no CA-firm layer in MVP.
+- **D-018:** Existing Supabase Pro and Vercel Free are available; no additional spending or production deployment/upgrade without explicit approval.
+- **D-019:** `docs/DEVELOPMENT_STANDARD.md` is mandatory.
+- **D-021:** Private GitHub repository on the Free plan; use local verification/manual no-merge-on-red as the gate. Do not claim unavailable branch-protection enforcement.
+- **D-025:** Mandatory stop after every implementation step.
+
+### Decisions newly approved by the user for the next foundation work
+
+- **D-001 — APPROVED:** Modular monolith, one application and one database. Keep clear module boundaries; do not introduce microservices without a separately approved need.
+- **D-006 — APPROVED WITH AMENDMENT:** Identity and tenant authorization must be derived and verified server-side. A company identifier submitted by the browser may be used only as a *selection/request hint*, never as proof of access. For every tenant-scoped operation, the server must authenticate the user, verify current membership and required permission from trusted server-side data, and establish tenant context inside the transaction. Never trust a browser-supplied `user_id`, `company_id`, role, or permission as authorization. Do not add a blanket lint rule that prevents a legitimate company-selection input; instead prohibit tenant IDs in ordinary business mutation schemas unless the specific schema is explicitly reviewed and the server re-verifies membership.
+- **D-007 — APPROVED PRINCIPLE ONLY:** Use exact decimal arithmetic for monetary values; never use JavaScript binary floating-point `number` for money calculations or persistence. PostgreSQL `NUMERIC` is the storage direction. Entry scales, computed precision, rounding modes, tax rounding and display rounding remain OPEN and must not be guessed or implemented until their respective decisions are approved.
+- **D-013 — APPROVED:** Use Node.js 24 and pnpm with exact dependency version pins and a committed lockfile. Verify compatibility against the actual package versions and installed framework documentation; do not silently upgrade major versions.
+
+Approval of these four decisions does **not** approve D-002 through D-005, D-009 through D-016, D-020, or D-022 through D-024 except where separately listed above. In particular, D-012 hosting remains deferred to Phase 6.
+
+### Critical security model
+
+The current proposed PostgreSQL RLS context uses transaction-local custom settings such as `app.user_id` and `app.company_id`. **These settings are not a defence against arbitrary SQL execution or a compromised application/database credential.** A database session using `app_runtime` may be able to set these values and impersonate another user or tenant.
+
+Treat this RLS design as defence-in-depth against application mistakes and ordinary user access through correctly implemented application paths, not as an absolute boundary against SQL injection, compromised backend code, leaked database credentials, or privileged insiders.
+
+Required controls:
+- Parameterized queries; no unsafe/raw SQL except individually reviewed, narrowly scoped cases.
+- Least-privilege database grants; runtime role must not administer roles, policies, schemas, or migrations.
+- Runtime role must not directly write memberships or authorization roles.
+- No service-role key in ordinary request handlers.
+- No secrets in source control, logs, client bundles, or error messages.
+- Security-definer functions require a dedicated no-login owner, fixed safe `search_path` (prefer an empty path with fully qualified object names), revoked PUBLIC execute, and narrowly granted execute rights.
+- Test both expected RLS isolation and the custom-setting impersonation limitation. Document the threat model honestly.
+- Keep Prisma migration metadata inaccessible to the app runtime and Supabase Data API.
+- Forced RLS and migration-owner behavior must be tested before relying on it.
+- Do not claim PostgreSQL RLS alone guarantees tenant isolation.
+
+Do not make a security architecture decision silently. Record material changes and their rationale in `docs/decisions.md`.
+
+### Accounting invariants
+
+- Every posted voucher balances: total debits equal total credits.
+- Draft vouchers do not affect posted reports.
+- Posted vouchers are immutable; correct through reversal plus replacement.
+- Use exact decimal arithmetic; no JavaScript float for money.
+- Trial Balance, Profit & Loss, and Balance Sheet must reconcile from posted source entries.
+- A payment is not automatically an expense; a receipt is not automatically income.
+- Indian financial year is normally April–March, but year-end policy remains a decision.
+- Opening balance treatment remains unresolved (Q-017). Do not implement an opening-balance model without approval.
+- Inventory valuation and GST treatment remain unresolved until their decisions are approved.
+
+### Stack direction (proposed; verify before implementation)
+
+Next.js App Router, TypeScript, React, Tailwind, shadcn/ui, PostgreSQL on Supabase, Prisma, Supabase Auth, React Hook Form, Zod, decimal.js, Vitest, Playwright, GitHub and Vercel. Modular monolith.
+
+Do not add Redis, Kafka, microservices, or other infrastructure without a demonstrated requirement and user approval. Supabase is intended for managed Postgres/Auth; the application data schema is `app`, with Prisma as the application database access/migration path. Verify all Prisma/Supabase version-specific behavior from current official documentation before implementing it.
+
+---
+
+## 3. Execution queue
+
+Statuses: `DONE`, `READY`, `BLOCKED`, `PENDING APPROVAL`, `NOT STARTED`.
+
+### Q0 — Step A closeout corrections
+
+**Status: DONE (2026-11-26)** — closeout commit `75d97c3`; approvals reconciliation commit `d44b0dc`; baseline `0d5171f` intact; no remote, no push. Details: Section 6 and `docs/phase-0b-plan.md` (Q0 update).
+
+The Step A work is reported complete:
+- Branch `main`.
+- Initial commit `0d5171f8304e206cec03906b2865c21e62c9136e`.
+- 15 project files; clean working tree at the time of the report.
+- No remote; no scaffold, dependencies, database, hosted Supabase/Vercel changes.
+- Gitleaks 8.30.1 scanned the one-commit history and working tree with default rules and `--redact`; zero findings. Two fake secrets were detected in a throwaway repository as a control test.
+- `.gitignore` was tested against sensitive and legitimate file patterns.
+- The mistaken decision statuses were corrected in uncommitted files.
+
+**Task:** Inspect the current repository and diff. Confirm the correction really changes only the intended decision statuses and related execution-plan/security-review/audit documentation. Confirm the approved list is exactly the one in this file. Confirm no unrelated or sensitive files are included. Run `git diff --check`, inspect the diff, and run a redacted Gitleaks scan on the working tree and history if available.
+
+If the diff is safe and matches the user's approvals, create a separate descriptive commit for the Step A closeout corrections. Do not amend or rewrite the original Step A commit. Do not push to GitHub and do not create a remote.
+
+**Acceptance:** The corrections are committed separately; commit hash and clean/dirty status are reported; original Step A commit remains intact; no remote/push occurred.
+
+**STOP after Q0. Do not start Step B in the same run.**
+
+### Q1 — Step B: Next.js scaffold and developer tooling
+
+**Status: READY — approval recorded 2026-11-26** (user: "Approve Q1: Step B, after the filename is corrected"; Q0 reviewed and accepted; filename corrected). **Execution starts only when the user confirms with `APPROVE NEXT STEP`** (the run on 2026-11-26 was limited to the rename/commit the user requested next).
+
+**Prerequisites:** Q0 completed and reviewed; D-001, D-006 (amended), D-007 (principle only), D-013 approved as recorded above.
+
+**Before coding:**
+1. Inspect the repository and existing package/tool versions.
+2. Read the installed Next.js documentation under `node_modules/next/dist/docs/` if available. If it is not available because Next.js is not installed yet, install only the minimum exact-pinned framework package(s) needed to make the documentation available, then read the installed docs before writing application code. Report exactly which docs were read.
+3. Verify compatibility of Node 24, pnpm, Next.js, React, TypeScript and chosen tooling. Pin exact versions; do not use floating `latest` versions.
+4. Present any material version or architecture conflict before proceeding.
+
+**Scope:** Scaffold only the application shell and developer tooling. No database, Prisma, Supabase Auth, hosted resources, accounting features, or production deployment.
+
+Expected work, subject to verified compatibility:
+- Next.js App Router and strict TypeScript.
+- Tailwind and shadcn/ui foundation where appropriate.
+- ESLint, Prettier and project scripts.
+- Tests/tooling foundation.
+- Module-boundary and server-only guardrails.
+- Money-related lint guardrail: no JS floating-point money calculations.
+- Tenant-input guardrail consistent with the D-006 amendment; do not create an overbroad rule that blocks a legitimate company selector.
+- `.env.example` only; no real secrets.
+- Update README and developer documentation with exact setup commands.
+
+**Acceptance:** App scaffold runs locally; lint, typecheck, formatting check, unit-test command and production build are run and results reported; exact versions pinned; lockfile committed; no database/Supabase/Vercel/GitHub remote resources created or changed; no secrets committed.
+
+**STOP after Q1. Do not start Q2.**
+
+### Q2 — Step D: Money module
+
+**Status: BLOCKED — D-022 and Q-006a precision/scale decision must be reviewed and approved first.**
+
+Do not invent monetary scale, rounding, precision, range, or display behavior. Before implementation, present a concise decision proposal covering:
+- Accepted input precision and scale.
+- Internal decimal representation and supported range.
+- PostgreSQL `NUMERIC(p,s)` implications.
+- Canonical serialization (including avoiding unintended exponent notation).
+- Rejection behavior for excess decimal places.
+- Explicit exclusions until Q-006b: rounding, multiplication, division, percentages, tax computations.
+
+Only implement after the user approves the relevant decisions. Tests must cover parsing, addition, subtraction, negation, absolute value, comparisons, sums, zero/positive checks, invalid input and boundary values. Never accept a JS `number` as a money input.
+
+**STOP after the decision proposal; after implementation, STOP again.**
+
+### Q3 — Step E1: Environment validation and server-only foundations
+
+**Status: BLOCKED — Q1 must be complete.**
+
+Implement server-side environment validation, safe `.env.example`, server-only boundaries, structured logging with redaction, and agreed security headers. Do not add real secrets or hosted resources. Define clear development/test behavior for missing variables. Test invalid and missing configuration. Do not log credentials, tokens, session cookies, personal financial data, or full sensitive payloads.
+
+**STOP after Q3.**
+
+### Q4 — Step C: Local database and migration foundation
+
+**Status: BLOCKED — Q1 and Q3 complete; D-002, D-003, D-004, D-005, D-014, D-015, D-020 and relevant security decisions must be explicitly reviewed and approved first.**
+
+Before implementation:
+- Re-verify exact Prisma version and migration/driver-adapter behavior against current official docs.
+- Present database roles, schema, grants, extensions, RLS, migration ownership, and Supabase CLI local-stack design.
+- Explain and test the custom PostgreSQL setting impersonation limitation described above.
+- Define how migrations run under owner privileges while runtime is restricted.
+- Ensure Prisma migration metadata is not exposed to runtime or Supabase Data API.
+- Review all security-definer functions and grants before applying migrations.
+
+Implementation must be reproducible from an empty local database. Include migration drift, grants/role, RLS, tenant isolation, numeric round-trip and migration-table access tests. Do not inspect or modify the user's hosted Supabase project unless separately authorized.
+
+**STOP after Q4.**
+
+### Q5 — Step E2: Authentication and tenant context
+
+**Status: BLOCKED — Q4 complete; D-011, D-024 and security decisions SD-01 onward must be explicitly approved.**
+
+Before implementation, settle the server-side Supabase session-verification strategy. Do not authorize with `getSession()` alone. Compare the relevant supported server-side verification options, including revocation behavior and request cost, using current official Supabase documentation.
+
+Implement only the approved pattern:
+- Authenticate the user on the server.
+- Derive the user identity from the verified session, never from request payloads.
+- Verify company membership and permission from trusted database records.
+- Establish transaction-local context for the operation.
+- Keep tenant context and database calls inside the approved server-only repository boundary.
+- Prevent direct runtime writes to membership/authorization tables.
+- Fail closed when authentication, membership, or tenant context is absent.
+
+Test missing context, invalid membership, cross-tenant reads/writes, unauthorized role changes and the documented custom-setting threat limitation.
+
+**STOP after Q5.**
+
+### Q6 — Step F: CI and verification pipeline
+
+**Status: BLOCKED — Q1–Q5 complete and CI design reviewed.**
+
+Implement GitHub Actions and local `pnpm verify` only after verifying actual GitHub Free capabilities. Do not claim branch protection, required checks, CodeQL or push protection are enforced if the plan does not provide them. Include frozen install, formatting, lint, typecheck, unit/integration tests, build, secret scanning and dependency audit as appropriate. Ensure Linux CI catches case-sensitive ignore/configuration mistakes (including `.ENV`). Document the manual no-merge-on-red process.
+
+Do not create a GitHub remote, push code, or change repository settings unless separately authorized.
+
+**STOP after Q6.**
+
+### Q7 — Walking skeleton
+
+**Status: BLOCKED — Q1–Q6 complete; D-023 and all required identity/tenant/security decisions approved.**
+
+Implement only the approved minimal end-to-end flow. Proposed scope for review:
+- Local sign-in using the approved Supabase Auth setup.
+- List companies for the authenticated user.
+- Select a company and verify membership server-side.
+- Read a minimal company profile and member list.
+- Seed two demo companies and three demo users only in local development/test.
+- Cross-tenant E2E tests proving a user cannot access a company they do not belong to.
+
+Do not add public sign-up, invitations, MFA, billing, accounting vouchers, reports, inventory, GST, production deployment or hosted resources unless separately approved.
+
+**STOP after Q7.**
+
+---
+
+## 4. Required completion report
+
+After every task, report:
+
+1. **Task and status:** exact queue ID; DONE / PARTIAL / BLOCKED.
+2. **What changed:** files created/modified/deleted and why.
+3. **Commands run:** exact commands, not paraphrases.
+4. **Tests and evidence:** passed, failed, skipped, and not run; include relevant output.
+5. **Security review:** secrets, auth, tenant isolation, permissions, input validation, logging and dependencies touched.
+6. **Database impact:** migrations/schema/data changes, or explicitly “none”.
+7. **Git state:** branch, commit hash, `git status`, remote/push state.
+8. **Known gaps and risks:** do not hide unresolved issues.
+9. **Documentation updated:** exact paths.
+10. **Next eligible item:** name it, explain prerequisites, but do not start it.
+
+End with: **“STOPPED. Waiting for the user's explicit `APPROVE NEXT STEP`.”**
+
+---
+
+## 5. General rules for all future phases
+
+- Follow `docs/DEVELOPMENT_STANDARD.md` in full.
+- Inspect before editing. Plan substantial changes before implementation.
+- Ask before resolving a material ambiguity or making a consequential product/accounting/security decision.
+- Work in small, reviewable increments; no giant unreviewed implementation.
+- Do not overwrite or delete important work.
+- Do not add dependencies without a reason; pin exact versions.
+- Use database constraints and transactions for invariants where appropriate.
+- Validate all untrusted input on the server. Client validation is for usability, not security.
+- Enforce authentication, authorization and tenant isolation on every protected server operation.
+- Keep secrets out of Git, browser bundles, logs and error responses.
+- Use exact decimal arithmetic for money. Never use JS floating-point arithmetic for money.
+- Posted accounting records must preserve audit history and follow the approved immutable-correction model.
+- Do not claim tests, scans, deployments, backups or restores were performed unless they actually were.
+- Do not deploy to production, upgrade paid plans, incur new costs, or create hosted resources without explicit approval.
+- Document assumptions, decisions, risks and known gaps.
+- A task is not production-ready merely because it compiles.
+
+**The execution queue is deliberately gated. “Automatically” means Claude selects and performs the next approved item without the user having to restate the instructions; it does not mean Claude may bypass the mandatory review stop between steps.**
+
+---
+
+## 6. Execution log
+
+Append-only record of actual outcomes. Do not rewrite earlier entries.
+
+### 2026-11-26 — Q0 DONE
+- Closeout corrections committed separately as `75d97c335f92a27817522b5f3758b8a7a787b7c1` (10 documentation files); baseline `0d5171f8304e206cec03906b2865c21e62c9136e` not amended.
+- Approved-decision list reconciled with Section 2 and recorded as `d44b0dc6ebbaea4bc8398e36739061d029ac5dc3` (D-001, D-006 with amendment, D-007 principle only, D-013 added to the log; a conflicting "never add company_id to input schemas" rule removed from CLAUDE.md, architecture.md and the Phase 0B plan).
+- Verification: diff inspected; `git diff --cached --check` clean (both commits); Gitleaks 8.30.1 (binary hash unchanged) — staged, history, working tree: 0 findings, `--redact`.
+- No remote, no push, no dependencies, no database, no Supabase/Vercel/GitHub changes.
+- This file is saved as `prompts (2).md`, is **untracked**, and was not committed. Rename/track decision is the owner's.
+- Next eligible item: Q1 (Step B) — PENDING APPROVAL (needs `APPROVE NEXT STEP`).
+
+### 2026-11-26 — file renamed and committed
+- User reviewed Q0 and accepted both commits (`75d97c3`, `d44b0dc`); instructed: rename `prompts (2).md` to `prompts.md` and commit it; do **not** push to GitHub yet; approve Q1 (Step B) after the filename is corrected; Q1 builds only the Next.js foundation and developer tooling — no database or Supabase work.
+- `prompts (2).md` renamed to `prompts.md` (content unchanged except the Q1 status line above and this log entry); added in the commit that introduces this file. Earlier log text that says "saved as `prompts (2).md`, untracked" is historical and superseded by this entry.
+- Current-state references in `CLAUDE.md`, `README.md` and `docs/decisions.md` updated to `prompts.md`.
+- No push, no remote, no dependencies, no database, no Supabase/Vercel/GitHub changes.
+- Q1 is READY but **not started**.

@@ -76,14 +76,14 @@ Mandatory stop after every implementation step. After each step: changed files �
 
 | Item | State |
 |---|---|
-| Queue item | **Q0 — Step A closeout corrections: DONE** (see `prompts (2).md`) |
+| Queue item | **Q0 — Step A closeout corrections: DONE** (see `prompts.md` — saved under the name `prompts (2).md` at the time) |
 | Closeout commit | `75d97c335f92a27817522b5f3758b8a7a787b7c1` — separate commit on top of the baseline; **baseline `0d5171f8304e206cec03906b2865c21e62c9136e` is intact** (not amended) |
 | Content of the closeout commit | 10 documentation files (8 modified, 2 new): decision-status corrections, security amendments, D-025, Part E, decision audit, security review, execution-update wording |
 | Verification before commit | Diff read line by line; `git diff --cached --check` clean; the only removed lines in `decisions.md` were the wrongly-Accepted headers and the old status paragraph; Part 1 of this file byte-identical to the baseline; Gitleaks 8.30.1 (binary SHA-256 unchanged) — staged changes (72 KB), full history (1 commit, 147 KB) and whole working tree (233 KB): **0 findings**, `--redact` on |
 | Approved-list reconciliation | The queue file's list of currently approved decisions (D-008, D-017, D-018, D-019, D-021, D-025) matched the log exactly. The file additionally records **D-001, D-006 (owner's amendment), D-007 (principle only) and D-013** as newly approved; these were not yet in the log and were **recorded in the follow-up documentation commit** (the commit that contains this section) |
 | Conflict found and fixed | `CLAUDE.md`, `architecture.md` and this plan's Step B said "never add `company_id` to input schemas"; the approved D-006 amendment forbids a blanket rule. Wording corrected (this plan's Step B text and AC-B4 are marked *corrected 2026-11-26*) |
 | Remote / push | None created / none made |
-| Not part of any commit | `prompts (2).md` — the owner's execution file; it is untracked and was deliberately left out. Its name differs from the `prompts.md` referenced in instructions; the owner decides whether to rename and track it |
+| Not part of any commit | `prompts (2).md` — the owner's execution file; it is untracked and was deliberately left out *(superseded: renamed to `prompts.md` and committed afterwards — see its execution log)*. Its name differs from the `prompts.md` referenced in instructions; the owner decides whether to rename and track it |
 | Next eligible item | Q1 (Step B) — **PENDING APPROVAL**; starts only after the owner reviews this report and says `APPROVE NEXT STEP` |
 
 ---

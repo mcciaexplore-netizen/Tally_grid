@@ -12,7 +12,7 @@ Status (updated 2026-11-26, Q0): **Step A complete; Step B not started.** The ow
 - **D-021** — option B: private GitHub repository on the Free plan (resolves Q-016).
 - **D-025** — mandatory stop after every implementation step.
 
-The D-001/D-006/D-007/D-013 approvals are recorded from the owner's execution file (`prompts (2).md`, Section 2, "Decisions newly approved by the user for the next foundation work"); the others were approved in earlier instructions.
+The D-001/D-006/D-007/D-013 approvals are recorded from the owner's execution file (`prompts.md`, Section 2, "Decisions newly approved by the user for the next foundation work"); the others were approved in earlier instructions.
 
 **All other decisions are `Proposed` and are NOT approved:** D-002, D-003, D-004, D-005, D-009, D-010, D-011, D-012 (hosting — deferred to Phase 6), D-014, D-015, D-016, D-020, D-022, D-023, D-024. (An earlier revision of this log wrongly marked many of them Accepted "with the plan"; corrected in commit `75d97c3`.) They become `Accepted` only after their exact content is presented and the owner approves it explicitly. Audit with exact statements, recommendations and step-blocking analysis: [decision-audit.md](decision-audit.md); security-sensitive ones: [security-design-review.md](security-design-review.md). **Open until their phases (not decided, no rule invented):** Q-002, Q-003, Q-005, Q-006a/b, Q-007…Q-013, Q-015, Q-017, and the security decisions SD-01…SD-12 (Part E).
 Governing rule (build standard §1): *implementation of a phase does not start while a material decision it depends on is unresolved — ask, or document an explicitly approved assumption.*
@@ -185,7 +185,7 @@ _None yet._ Each entry: risk · why accepted · date · owner · review date. No
 
 ## Part E — Open security decisions (from the 2026-11-26 security design review)
 
-Full reasoning: [security-design-review.md](security-design-review.md). **None of these is decided.** (The owner's execution file, `prompts (2).md` §2 "Critical security model", states required controls — parameterised queries, least-privilege grants, no runtime writes to memberships/roles, no service-role key in request handlers, hardened `SECURITY DEFINER`, inaccessible Prisma migration metadata, tested forced-RLS/migration-owner behaviour, honest threat-model wording. They bind Queue items Q4/Q5 and constrain SD-04…SD-07 and SD-09, but each item stays open until formally decided.) Each needs an owner decision (or an explicit owner acceptance of residual risk, Part D) before the phase shown.
+Full reasoning: [security-design-review.md](security-design-review.md). **None of these is decided.** (The owner's execution file, `prompts.md` §2 "Critical security model", states required controls — parameterised queries, least-privilege grants, no runtime writes to memberships/roles, no service-role key in request handlers, hardened `SECURITY DEFINER`, inaccessible Prisma migration metadata, tested forced-RLS/migration-owner behaviour, honest threat-model wording. They bind Queue items Q4/Q5 and constrain SD-04…SD-07 and SD-09, but each item stays open until formally decided.) Each needs an owner decision (or an explicit owner acceptance of residual risk, Part D) before the phase shown.
 
 | ID | Unresolved security decision | Needed by | Recommendation (not approved) |
 |----|------------------------------|-----------|-------------------------------|
