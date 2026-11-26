@@ -1,0 +1,118 @@
+# Database Design — PostgreSQL
+
+> Status: **PROPOSED design sketch (revised in Phase 0B planning)** — not final DDL. Decisions: [docs/decisions.md](docs/decisions.md) (D-002…D-010, D-015, D-016, D-017, D-020, D-024). Invariants: [context.md](context.md). Scales, rounding and valuation are **provisional** pending Q-002, Q-006; opening-balance representation pending **Q-017**. Phase 0B creates only `users`, `companies`, `roles`, `memberships` (D-023); every other table below arrives in its own phase.
+
+## 1. Conventions
+- Schema `app` for all tables/functions (not exposed by Supabase Data API — D-004). Auth identities live in Supabase's `auth` schema; we mirror the minimum into `app.users`.
+- PKs: `uuid` (`gen_random_uuid()`); human-facing numbers (voucher no.) are separate columns.
+- Tenant tables: `company_id uuid NOT NULL` + composite uniqueness `(company_id, id)` so children can use composite FKs (D-005).
+- Money `numeric(18,2)`, quantity `numeric(18,3)`, rate `numeric(18,4)`, tax rate `numeric(7,4)` (provisional). Never `float`/`money`.
+- Business dates are `date` (no time zone); instants are `timestamptz` (UTC; shown as Asia/Kolkata). `created_at`, `created_by`, `updated_at`, `updated_by` on mutable tables.
+- Enums as `text` + `CHECK` (easier to migrate than PG enums) or lookup tables.
+- Soft-delete only for master data (`is_active`); accounting rows are never deleted once posted (INV-03).
+- All migrations are forward-only SQL (D-015); Prisma schema mirrors tables for typing.
+
+## 2. Roles & privileges
+| Role | Purpose | Rights |
+|---|---|---|
+| `app_owner` | Owns objects; used only by CI migrations | DDL |
+| `app_runtime` | Application connection | `SELECT/INSERT/UPDATE/DELETE` on allowed tables only; `NOBYPASSRLS`; `statement_timeout`; **no** UPDATE/DELETE on `audit_log`, **no** DDL |
+| `app_backup` | Scheduled dumps (Phase 6) | `SELECT` only; needs an RLS-exemption strategy. **Unverified vendor capability:** whether `BYPASSRLS` can be granted to a custom role on hosted Supabase was not confirmed (custom `LOGIN` roles are supported, pooled as `role.project_ref`). Fallback: dump as the owner role from a protected CI environment. Decide in Phase 6 after testing on a real project. |
+| `anon`, `authenticated` (Supabase) | Data API roles | **No privileges** on schema `app` (CI-tested) |
+
+## 3. Entity overview
+```
+users ─┐                      companies ──< financial_years
+       └< memberships >── roles ──< role_permissions        │
+                │                                          │
+companies ──< account_groups (tree) ──< ledgers            │
+companies ──< voucher_types                                 │
+companies ──< vouchers ──< voucher_lines >── ledgers   (FY via voucher date)
+              │  └ voucher_reversals (original_id UNIQUE → reversal_id)
+              └ voucher_sequences (company, FY, type) → next number
+companies ──< audit_log (append-only)
+Phase 3: units, stock_items, godowns, stock_movements (+ valuation layers)
+Phase 4: gst_registrations, tax_rates/hsn, gst lines on vouchers
+```
+
+## 4. Core tables (`users`/`companies`/`roles`/`memberships`: Phase 0B · rest: Phases 1A–2)
+**users** `(id uuid PK = Supabase Auth user id (JWT sub), email citext unique, full_name, is_active, created_at)` — **no foreign key to `auth.users`** (Prisma never manages the `auth` schema; keeps the app schema portable and testable). Row created on first verified sign-in (or by the dev/test seed).
+
+**companies** `(id, name, legal_name, gstin?, pan?, state_code, address…, base_currency 'INR', fy_start_month int default 4, books_begin_date date, is_active, created_at)`
+
+**roles** `(id, company_id NULL for system templates, name, is_system)` · **role_permissions** `(role_id, permission text)` — permission strings come from the code catalogue.
+
+**memberships** `(id, company_id, user_id, role_id, status 'invited|active|suspended', invited_by, UNIQUE(company_id,user_id))` — trigger: a company must always keep ≥1 active Owner (Phase 1A). Policies: a user may read **their own** rows (`user_id = app.current_user_id()`, used by `withUser()`); company-scoped reads use the standard template (D-024). Rows are created only by `app.create_company()` and the invitation flow (Phase 1A); in Phase 0B only the dev/test seed creates them. `app.is_member(company_id)` is the single access-resolution function (D-017).
+
+**financial_years** `(id, company_id, label '2026-27', start_date, end_date, status 'open|locked|closed', CHECK(end_date>start_date), EXCLUDE USING gist (company_id WITH =, daterange(start_date,end_date,'[]') WITH &&))` — requires `btree_gist`. `locked` blocks posting. Phase 1A implements only `open|locked` (neutral to Q-005); the `closed` value and its year-end procedure are added in Phase 5 by migration.
+
+**account_groups** `(id, company_id, parent_id, name, nature 'asset|liability|income|expense', affects_gross_profit bool, is_system, UNIQUE(company_id,name), FK (company_id,parent_id) → (company_id,id))` — seeded per company from a Tally-compatible default list **validated by a CA (Q-013)**; system groups cannot be deleted; no cycles (trigger).
+
+**ledgers** `(id, company_id, group_id, name, code?, is_active, party details (GSTIN, state), bank details?, UNIQUE(company_id,name), FK (company_id,group_id))` — no stored running balance. **Opening balances are deliberately not specified here (Q-017):** the first draft had `opening_balance`/`opening_side` columns, which sit outside INV-01 (balanced postings). Recommended option for owner/CA approval: a system *Opening Balance* journal voucher per company/FY posted through the normal posting engine (Σ Dr = Σ Cr enforced; treatment of any difference to be confirmed by a CA — not assumed). Carry-forward to later FYs: Q-005.
+
+**voucher_types** `(id, company_id, name, base_type 'payment|receipt|contra|journal|sales|purchase|credit_note|debit_note', numbering rules, is_system)`
+
+**vouchers** `(id, company_id, voucher_type_id, fy_id, voucher_date date, number text NULL until posted, narration, status 'draft|posted', replaces_voucher_id NULL (set at creation of a replacement draft; FK (company_id, id); must reference a posted voucher that has a reversal — checked at post time; D-008), idempotency_key, posted_at, posted_by, created_*, UNIQUE(company_id, fy_id, voucher_type_id, number), UNIQUE(company_id, idempotency_key), CHECK((status='posted') = (number IS NOT NULL AND posted_at IS NOT NULL)))`
+
+**voucher_lines** `(id, company_id, voucher_id, line_no, ledger_id, debit numeric(18,2) default 0, credit numeric(18,2) default 0, narration, CHECK((debit>0 AND credit=0) OR (credit>0 AND debit=0)), FK (company_id,voucher_id), FK (company_id,ledger_id), UNIQUE(voucher_id,line_no))`
+
+**voucher_reversals** `(company_id, original_id UNIQUE, reversal_id UNIQUE, reason NOT NULL, reversed_by, reversed_at)` — the original voucher row is never modified; "reversed" status is derived.
+
+**voucher_sequences** `(company_id, fy_id, voucher_type_id, last_number bigint, PRIMARY KEY(company_id,fy_id,voucher_type_id))` — incremented under row lock inside `post_voucher` (gapless unless Q-008 says otherwise; a rolled-back post rolls back the increment).
+
+**audit_log** `(id bigint identity, company_id NULL, at timestamptz, actor_user_id, action, entity_type, entity_id, before jsonb, after jsonb, request_id, ip inet, user_agent)` — append-only (D-016).
+
+## 5. Database-enforced rules (the part Prisma can't model)
+| Rule | Mechanism |
+|---|---|
+| INV-01 Balanced posted voucher | `app.post_voucher()` check + `CONSTRAINT TRIGGER … DEFERRABLE INITIALLY DEFERRED` on `voucher_lines`/`vouchers` verifying `SUM(debit)=SUM(credit)` for posted vouchers touched in the txn |
+| INV-03 Immutability | `BEFORE UPDATE OR DELETE` triggers on `vouchers` and `voucher_lines` raising when `OLD.status='posted'` (and rejecting inserts of lines into posted vouchers); `TRUNCATE` revoked |
+| INV-04 Reversal integrity | Reversal must reference a posted, unreversed original; reversal lines are exact mirror (checked in `app.reverse_voucher()`); reversal-of-reversal rejected |
+| INV-05 Audit append-only | `REVOKE UPDATE, DELETE, TRUNCATE`; `BEFORE UPDATE OR DELETE` trigger raises |
+| INV-06 Tenancy | `ENABLE` + `FORCE` RLS, policies per §6, composite FKs, runtime role `NOBYPASSRLS` |
+| INV-08 FY rules | Exclusion constraint on overlap; post trigger/function: voucher_date within `[start,end]` of an `open` FY and `fy_id` matches the date |
+| Master-data safety | Cannot delete/deactivate a ledger or group with posted activity (deactivate only); system groups protected; group cycles blocked |
+| Last-owner rule | Trigger on `memberships` |
+| Audit capture | Row-change triggers on accounting + security tables write `audit_log` (D-016) |
+
+## 6. RLS policy template
+```sql
+-- helper functions (SECURITY INVOKER; read transaction-local settings set by withUser()/withTenant())
+CREATE FUNCTION app.current_company_id() RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT nullif(current_setting('app.company_id', true), '')::uuid $$;
+CREATE FUNCTION app.current_user_id() RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT nullif(current_setting('app.user_id', true), '')::uuid $$;
+-- is_member(): EXISTS active membership for app.current_user_id(); reads `memberships`, which has its OWN
+-- user-scoped policy (user_id = app.current_user_id()) so this check cannot recurse into the company policy.
+-- User-scoped (withUser) policies, D-024:
+--   memberships: USING (user_id = app.current_user_id())
+--   companies:   USING (EXISTS (SELECT 1 FROM app.memberships m WHERE m.company_id = companies.id
+--                               AND m.user_id = app.current_user_id() AND m.status = 'active'))
+
+ALTER TABLE app.ledgers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.ledgers FORCE  ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON app.ledgers
+  USING      (company_id = app.current_company_id() AND app.is_member(company_id))
+  WITH CHECK (company_id = app.current_company_id() AND app.is_member(company_id));
+```
+*Illustrative only; final SQL for `users`/`companies`/`memberships` is written and reviewed in Phase 0B (tests first), the rest in Phase 1A.* Fine-grained permissions (who may post) are enforced in the service layer; RLS guarantees isolation. Optional later: read-only policy variants for Viewer/Auditor.
+
+## 7. Reporting queries (D-010)
+- View `app.posted_lines` = `voucher_lines ⨝ vouchers WHERE status='posted'` (security-invoker, so RLS applies).
+- **Ledger statement:** opening (ledger opening balance + posted movement before `from`) + chronological lines + closing.
+- **Trial Balance:** per ledger Σdebit, Σcredit, closing Dr/Cr over `[fy_start, as_of]`, grouped by group tree; totals must match (reconciliation test).
+- **Daybook:** posted vouchers by date/type with totals; reversal pairs shown linked.
+- **P&L / Balance Sheet:** aggregate by group `nature`; **closing stock** and year-to-date profit transfer require inventory valuation and the year-end policy → finalised only after Q-002/Q-005. Until then Phase 2 ships P&L/BS *without* stock and clearly labelled.
+- Indexes (company-first): `voucher_lines(company_id, ledger_id, voucher_id)`, `vouchers(company_id, fy_id, voucher_date, id) WHERE status='posted'`, `vouchers(company_id, voucher_type_id, fy_id)`.
+
+## 8. Inventory (Phase 3 — outline only, blocked by Q-002)
+`units`, `stock_groups`, `stock_items`, `godowns`, `stock_movements(company_id, voucher_id, line_id, item_id, godown_id, qty_in, qty_out, rate, value, movement_date)` created **in the same transaction** as the posted voucher (INV-11). Valuation method (weighted average vs FIFO layers) and negative-stock policy to be decided; COGS and closing-stock accounting entries derived from movements by the posting engine. Stock movements are immutable once posted, same as vouchers.
+
+## 9. GST (Phase 4 — outline only, blocked by Q-003)
+Company GST registration(s), party GSTIN/state, HSN/SAC and tax-rate masters (effective-dated), place-of-supply determination, CGST/SGST/IGST/cess ledgers and per-line tax breakdown stored on posted vouchers. **No GST rule is implemented without CA-supplied, test-backed specifications.**
+
+## 10. Migrations, seeding, data lifecycle
+- Prisma Migrate is the **only** schema-migration tool for schema `app` (D-020). Its bookkeeping table `_prisma_migrations` must not be reachable through the Supabase Data API: revoke privileges from `anon`/`authenticated` on it (tested). Migration, rollback and forward-fix procedures are written in `docs/runbooks/migrations.md` in Phase 0B Step C; rollback policy is *forward-fix* (no down-migrations on data that may include posted records).
+- Prisma Migrate generates the baseline; hand-written SQL (triggers, RLS, grants, functions) is appended inside the same migration files; CI applies all migrations to an empty DB and asserts no drift.
+- Seeds: system roles/permissions, default groups, voucher types — idempotent, versioned; per-company seeding runs inside the company-creation transaction.
+- Backups & restore: see [architecture.md §12](architecture.md). Retention/erasure rules pending Q-007; posted accounting data is never hard-deleted by routine operations.
