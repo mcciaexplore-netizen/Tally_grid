@@ -1,14 +1,20 @@
 # Decision Log
 
-Status (corrected 2026-11-26 after the Step A audit): **Step A complete; Step B not started.** The owner's explicit approvals are **only**:
+Status (updated 2026-11-26, Q0): **Step A complete; Step B not started.** The owner's explicit approvals are **only**:
+- **D-001** — modular monolith: one application, one database, clear module boundaries, no microservices without a separately approved need.
+- **D-006 (with the owner's amendment)** — identity and tenant authorization derived and verified server-side; a browser-supplied company id is only a selection/request hint, never proof of access.
+- **D-007 (principle only)** — exact decimal arithmetic for money, never JavaScript binary floating-point; `NUMERIC` is the storage direction; **scales, precision, rounding modes and tax/display rounding remain OPEN**.
 - **D-008** — posted-voucher correction by reversal + replacement; drafts editable (resolves Q-004).
+- **D-013** — Node.js 24 and pnpm, exact dependency pins, committed lockfile; verify compatibility; no silent major upgrades.
 - **D-017** — one company = one accounting tenant; users may belong to many companies and switch; no firm layer in the MVP (resolves Q-001).
-- **D-018** — spend control; existing **Supabase Pro** and **Vercel Free** subscriptions; **no additional spending**.
+- **D-018** — spend control; existing **Supabase Pro** and **Vercel Free**; **no additional spending**.
 - **D-019** — the development standard is mandatory (resolves Q-000).
 - **D-021** — option B: private GitHub repository on the Free plan (resolves Q-016).
-- **D-025** — mandatory stop after every implementation step (owner instruction).
+- **D-025** — mandatory stop after every implementation step.
 
-**All other decisions are `Proposed` and are NOT approved** — in particular D-001…D-007, D-009…D-016, D-020, D-022, D-023, D-024. (An earlier revision of this log wrongly marked them Accepted "with the plan"; that has been corrected.) They become `Accepted` only after their exact content is presented and the owner approves it explicitly. The audit with exact statements, recommendations and step-blocking analysis is in [decision-audit.md](decision-audit.md); the security-sensitive ones are reviewed in [security-design-review.md](security-design-review.md). **Open until their phases (not decided, no rule invented):** Q-002, Q-003, Q-005, Q-006a/b, Q-007…Q-013, Q-015, Q-017, and the security decisions SD-01…SD-12 (Part E).
+The D-001/D-006/D-007/D-013 approvals are recorded from the owner's execution file (`prompts (2).md`, Section 2, "Decisions newly approved by the user for the next foundation work"); the others were approved in earlier instructions.
+
+**All other decisions are `Proposed` and are NOT approved:** D-002, D-003, D-004, D-005, D-009, D-010, D-011, D-012 (hosting — deferred to Phase 6), D-014, D-015, D-016, D-020, D-022, D-023, D-024. (An earlier revision of this log wrongly marked many of them Accepted "with the plan"; corrected in commit `75d97c3`.) They become `Accepted` only after their exact content is presented and the owner approves it explicitly. Audit with exact statements, recommendations and step-blocking analysis: [decision-audit.md](decision-audit.md); security-sensitive ones: [security-design-review.md](security-design-review.md). **Open until their phases (not decided, no rule invented):** Q-002, Q-003, Q-005, Q-006a/b, Q-007…Q-013, Q-015, Q-017, and the security decisions SD-01…SD-12 (Part E).
 Governing rule (build standard §1): *implementation of a phase does not start while a material decision it depends on is unresolved — ask, or document an explicitly approved assumption.*
 Format: lightweight ADR. IDs are referenced from other documents — never renumber; supersede instead.
 
@@ -18,7 +24,8 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 
 ## Part A — Architecture decisions
 
-### D-001 — Modular monolith, single Next.js app (Proposed)
+### D-001 — Modular monolith, single Next.js app (**Accepted 2026-11-26**, owner)
+- **Owner-approved (2026-11-26):** Modular monolith, one application and one database. Keep clear module boundaries; do not introduce microservices without a separately approved need.
 - **Context:** Small team, accounting correctness matters more than horizontal scale.
 - **Decision:** One deployable Next.js app + one PostgreSQL database. Internal modules (see `architecture.md` §4) with enforced import boundaries. No microservices, no message broker, no Redis, no separate API server.
 - **Consequences:** Simple deploys and transactions. Revisit only if a measured bottleneck appears (e.g. very heavy report generation → background worker).
@@ -46,12 +53,14 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 - **Alternatives rejected:** schema-per-company (migration and pooling complexity, cross-company user views painful); database-per-company (cost/ops, unnecessary at this scale).
 - **Resolved:** Q-001 → see D-017 (tenant = company; no organisation layer in MVP).
 
-### D-006 — Company identity is derived server-side, never trusted from the client (Proposed)
-- **Proposed amendment (security review 2026-11-26 — NOT part of the decision statement until you approve it):** The user id given to `withUser()`/`withTenant()` comes **only** from server-side *verified* session claims (never from cookies we parse ourselves, headers, query strings, bodies or Server Action arguments). 'Not a member' and 'company does not exist' return the same response.
+### D-006 — Company identity is derived server-side, never trusted from the client (**Accepted 2026-11-26 with the owner's amendment**)
+- **Owner-approved amendment (2026-11-26, verbatim from the owner's execution file):** Identity and tenant authorization must be derived and verified server-side. A company identifier submitted by the browser may be used only as a *selection/request hint*, never as proof of access. For every tenant-scoped operation, the server must authenticate the user, verify current membership and required permission from trusted server-side data, and establish tenant context inside the transaction. Never trust a browser-supplied `user_id`, `company_id`, role, or permission as authorization. Do not add a blanket lint rule that prevents a legitimate company-selection input; instead prohibit tenant IDs in ordinary business mutation schemas unless the specific schema is explicitly reviewed and the server re-verifies membership.
+- **Note on scope:** the mechanism names `withUser()`/`withTenant()` below come from D-024, which is **not yet approved**; the approved content of D-006 is the requirement above, not that mechanism. The earlier proposal that 'not a member' and 'company does not exist' return an identical response is **not** part of this approval; it remains open as SD-12.
 - **Decision:** The active company may appear in the URL (`/c/[companySlug]/...`) purely as a **selector**. On every request the server resolves it to a `company_id` **only if** the authenticated user has an active membership; request bodies/queries/Server Action arguments never carry `company_id` as an authority. Exactly two functions build database contexts — `withUser()` and `withTenant()` (D-024); lint rule + review checklist forbid raw `prisma.*` outside them.
 - **Why:** Satisfies "do not trust company IDs supplied by the frontend" while keeping bookmarkable URLs.
 
-### D-007 — Money and quantities: `numeric` in DB, decimal strings on the wire, `Decimal` in code (Proposed)
+### D-007 — Money and quantities: `numeric` in DB, decimal strings on the wire, `Decimal` in code (**Accepted 2026-11-26 — principle only**; scales, precision and rounding remain open)
+- **Owner-approved scope (2026-11-26, verbatim):** Use exact decimal arithmetic for monetary values; never use JavaScript binary floating-point `number` for money calculations or persistence. PostgreSQL `NUMERIC` is the storage direction. Entry scales, computed precision, rounding modes, tax rounding and display rounding remain OPEN and must not be guessed or implemented until their respective decisions are approved. **Consequently the specific scales named in the statement below (`numeric(18,2)`, `(18,3)`, `(18,4)`, `(7,4)`) are NOT approved.**
 - **Decision:** INR amounts `numeric(18,2)`; quantities `numeric(18,3)`; rates/prices `numeric(18,4)`; tax rates `numeric(7,4)` (scales are provisional — Q-006). JSON and form transport use **strings**. In code use `decimal.js` (bundled as `Prisma.Decimal`) behind a single `Money` module. JS `number` is forbidden for monetary/quantity values: enforced by ESLint rules (`no-restricted-syntax` on `parseFloat`/`Number()`/arithmetic in money modules), branded types, and code review.
 - **Rounding:** Rounding mode and where rounding occurs (line vs invoice level, round-off ledger) is **not decided** — Q-006.
 
@@ -76,7 +85,8 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 - **Decision:** Production and staging are separate Supabase projects, both `ap-south-1`; production enables PITR **plus** our own scheduled encrypted logical dump (see `architecture.md` §12). Vercel function region `bom1`.
 - **Unverified:** exact current prices and the Pro-plan region-count limit (docs and changelog disagree: 3 vs 5) — only matters if multi-region is ever wanted.
 
-### D-013 — Tooling baseline (Proposed)
+### D-013 — Tooling baseline (**Accepted 2026-11-26**, owner)
+- **Owner-approved (2026-11-26, verbatim):** Use Node.js 24 and pnpm with exact dependency version pins and a committed lockfile. Verify compatibility against the actual package versions and installed framework documentation; do not silently upgrade major versions.
 - Node.js 24 LTS, **pnpm** (installed locally), lockfile committed, exact-pinned critical packages. TypeScript: npm `latest` is **7.0.2** (new major); do **not** adopt blindly — use the version `create-next-app` supports and verify `typescript-eslint`, Next, Prisma and Vitest compatibility before moving to 7.x.
 
 ### D-014 — Tests run against real PostgreSQL (Proposed)
@@ -132,7 +142,7 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 
 ### D-025 — Execution control: mandatory stop after every implementation step (**Accepted 2026-11-26**, owner instruction)
 - **Decision:** The owner requires a **mandatory stop after every implementation step**. Claude does not automatically continue from Step A to Step B, or from any step to another; each step starts only on the owner's explicit authorisation. After each step Claude reports: changed files · migrations · actual tests and results · acceptance criteria met/unmet · security observations · unresolved decisions · what was not verified. This **supersedes** the earlier plan wording 'proceed to the next step unless something unexpected happened'.
-- **Also:** no commits beyond those the owner has asked for; the Step A closeout corrections are left uncommitted until the owner says to commit.
+- **Also:** no commits beyond those the owner has asked for. The Step A closeout corrections were committed on the owner's instruction (queue item Q0) as `75d97c3`, separately from the baseline commit `0d5171f`; nothing has been pushed and no remote exists.
 
 ---
 
@@ -175,7 +185,7 @@ _None yet._ Each entry: risk · why accepted · date · owner · review date. No
 
 ## Part E — Open security decisions (from the 2026-11-26 security design review)
 
-Full reasoning: [security-design-review.md](security-design-review.md). **None of these is decided.** Each needs an owner decision (or an explicit owner acceptance of residual risk, Part D) before the phase shown.
+Full reasoning: [security-design-review.md](security-design-review.md). **None of these is decided.** (The owner's execution file, `prompts (2).md` §2 "Critical security model", states required controls — parameterised queries, least-privilege grants, no runtime writes to memberships/roles, no service-role key in request handlers, hardened `SECURITY DEFINER`, inaccessible Prisma migration metadata, tested forced-RLS/migration-owner behaviour, honest threat-model wording. They bind Queue items Q4/Q5 and constrain SD-04…SD-07 and SD-09, but each item stays open until formally decided.) Each needs an owner decision (or an explicit owner acceptance of residual risk, Part D) before the phase shown.
 
 | ID | Unresolved security decision | Needed by | Recommendation (not approved) |
 |----|------------------------------|-----------|-------------------------------|

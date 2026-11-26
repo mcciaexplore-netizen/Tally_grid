@@ -64,4 +64,5 @@ Referenced by ID from tests, DB constraints and reviews.
 - **D-017** (Q-001) one company = one accounting tenant; users can belong to multiple companies and switch between them; no CA-firm/parent-organisation layer in the MVP; architecture kept extensible for one later without building it.
 - **D-018** no paid subscription/add-on without explicit owner approval.
 - **D-019** build standard adopted.
+- **D-001** (modular monolith), **D-006** (server-verified identity/tenant, owner's amendment), **D-007** (exact decimals — principle only; scales/rounding open), **D-013** (Node 24, pnpm, exact pins) — approved 2026-11-26 in the owner's execution file.
 - Guidance recorded but **not yet decisions**: inventory valuation — evaluate moving weighted average (Q-002); GST — design the foundation, validate rules with a CA before implementation (Q-003); year-end — design workflow first, approve treatment before building (Q-005); rounding — documented policy + test cases before GST (Q-006).

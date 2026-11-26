@@ -24,7 +24,7 @@
 | Supabase / Vercel / GitHub resources | **Not touched / not changed / not created** |
 | Files in the initial commit (15) | `.gitattributes`, `.gitignore`, `CLAUDE.md`, `README.md`, `SECURITY.md`, `architecture.md`, `context.md`, `db.md`, `roadmap.md`, `tech.md`, `docs/DEVELOPMENT_STANDARD.md`, `docs/decisions.md`, `docs/phase-0b-plan.md`, `docs/runbooks/github-setup.md`, `docs/templates/feature-spec.md` |
 | Deviation from the plan's wording | The plan said the first commit would hold "the 11 documentation files"; it holds the documentation set plus `.gitignore`, `.gitattributes`, `SECURITY.md` (15 files) |
-| **Known defect in that commit** | `docs/decisions.md` in commit `0d5171f` wrongly marks D-001…D-007, D-009…D-011, D-013…D-016, D-020, D-022…D-024 as *Accepted*. Corrected in the working tree (uncommitted, awaiting your instruction). **Do not push `0d5171f` as the record of approvals; commit the corrections first if you want the remote to be accurate.** |
+| **Known defect in that commit** | `docs/decisions.md` in commit `0d5171f` wrongly marks D-001…D-007, D-009…D-011, D-013…D-016, D-020, D-022…D-024 as *Accepted*. Corrected in the working tree (uncommitted, awaiting your instruction). **Do not push `0d5171f` as the record of approvals; commit the corrections first if you want the remote to be accurate.** *(Superseded 2026-11-26, Q0: corrections committed as `75d97c3`; see the Q0 update below.)* |
 
 ## U.2 Step A acceptance criteria
 | AC | Result | Evidence |
@@ -53,7 +53,7 @@
 3. `git check-ignore -v` attributed the matching rule for 10 representative paths (e.g. `.gitignore:11:*.env`, `.gitignore:17:*.pem`, `.gitignore:67:imports/`).
 - **Observation (not a failure):** on Windows `core.ignorecase=true`, so `.ENV` was ignored; on a case-sensitive file system (Linux CI) it would not match `.env*`. Low risk; to be reviewed in Step F (case-insensitive patterns or the gitleaks net).
 
-## U.5 Closeout corrections made 2026-11-26 (working tree, **not committed**)
+## U.5 Closeout corrections made 2026-11-26 (working tree, **not committed** at the time — *superseded: committed as `75d97c3`, see the Q0 update*)
 1. Decision statuses corrected: only D-008, D-017, D-018, D-019, D-021, D-025 are Accepted; all others Proposed (`decisions.md`).
 2. `decision-audit.md` created (exact statements, status, recommendations, step-blocking analysis).
 3. `security-design-review.md` created; amendments proposed on D-002, D-005, D-006, D-011, D-015, D-016, D-024; open security decisions SD-01…SD-12 recorded (`decisions.md` Part E).
@@ -69,6 +69,22 @@ No database, Supabase stack, Next.js or CI has been run in this session; all Pos
 
 ## U.8 Execution control (D-025)
 Mandatory stop after every implementation step. After each step: changed files · migrations · actual tests and results · acceptance criteria met/unmet · security observations · unresolved decisions · what was not verified. Step B starts only on your explicit approval.
+
+---
+
+# Execution update — 2026-11-26 (Q0): Step A closeout committed; approvals reconciled
+
+| Item | State |
+|---|---|
+| Queue item | **Q0 — Step A closeout corrections: DONE** (see `prompts (2).md`) |
+| Closeout commit | `75d97c335f92a27817522b5f3758b8a7a787b7c1` — separate commit on top of the baseline; **baseline `0d5171f8304e206cec03906b2865c21e62c9136e` is intact** (not amended) |
+| Content of the closeout commit | 10 documentation files (8 modified, 2 new): decision-status corrections, security amendments, D-025, Part E, decision audit, security review, execution-update wording |
+| Verification before commit | Diff read line by line; `git diff --cached --check` clean; the only removed lines in `decisions.md` were the wrongly-Accepted headers and the old status paragraph; Part 1 of this file byte-identical to the baseline; Gitleaks 8.30.1 (binary SHA-256 unchanged) — staged changes (72 KB), full history (1 commit, 147 KB) and whole working tree (233 KB): **0 findings**, `--redact` on |
+| Approved-list reconciliation | The queue file's list of currently approved decisions (D-008, D-017, D-018, D-019, D-021, D-025) matched the log exactly. The file additionally records **D-001, D-006 (owner's amendment), D-007 (principle only) and D-013** as newly approved; these were not yet in the log and were **recorded in the follow-up documentation commit** (the commit that contains this section) |
+| Conflict found and fixed | `CLAUDE.md`, `architecture.md` and this plan's Step B said "never add `company_id` to input schemas"; the approved D-006 amendment forbids a blanket rule. Wording corrected (this plan's Step B text and AC-B4 are marked *corrected 2026-11-26*) |
+| Remote / push | None created / none made |
+| Not part of any commit | `prompts (2).md` — the owner's execution file; it is untracked and was deliberately left out. Its name differs from the `prompts.md` referenced in instructions; the owner decides whether to rename and track it |
+| Next eligible item | Q1 (Step B) — **PENDING APPROVAL**; starts only after the owner reviews this report and says `APPROVE NEXT STEP` |
 
 ---
 
@@ -120,7 +136,7 @@ A Source control ─► B Scaffold ─► D Money (needs B) ─► E1 Env valida
 *(Corrected 2026-11-26 per D-025.)* **There is a mandatory stop after every implementation step.** Each step ends with a report (changed files · migrations · actual tests and results · acceptance criteria met/unmet · security observations · unresolved decisions · what was not verified) and the next step starts only on your explicit approval. Commits are made only when you ask.
 
 ## 2.4 Decisions needing your approval with this plan
-> **Corrected 2026-11-26:** accepting this plan did **not** approve the decisions below. Their current status, exact wording, recommendations and which step each one blocks are in [decision-audit.md](decision-audit.md); security amendments are in [security-design-review.md](security-design-review.md). Only D-008, D-017, D-018, D-019, D-021 and D-025 are approved.
+> **Corrected 2026-11-26:** accepting this plan did **not** approve the decisions below. Their current status, exact wording, recommendations and which step each one blocks are in [decision-audit.md](decision-audit.md); security amendments are in [security-design-review.md](security-design-review.md). Approved: D-001, D-006 (with the owner's amendment), D-007 (principle only), D-008, D-013, D-017, D-018, D-019, D-021, D-025 (see [decisions.md](decisions.md) status block).
 | ID | Decision | Recommendation |
 |---|---|---|
 | D-001…D-016 | Remaining first-draft architecture decisions (still `Proposed`) | Approve (or amend) — required by the standard before building |
@@ -144,14 +160,14 @@ A Source control ─► B Scaffold ─► D Money (needs B) ─► E1 Env valida
 - AC-A4 `docs/runbooks/github-setup.md` exists and states honestly which protections are enforceable under the chosen option.
 
 ## Step B — Application scaffold
-**What changes:** Next.js (App Router, TypeScript strict) via `create-next-app` using the version Next supports; exact-pinned dependencies; Tailwind CSS; shadcn/ui initialised (copied components only as needed — start with Button, Input, Card, Form primitives); ESLint (+ rules: no float money, module boundaries, `server-only` guards, no `company_id` in Zod input schemas), Prettier; scripts (`dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `e2e`, `verify`); `pnpm onlyBuiltDependencies` allow-list reviewed; `.nvmrc`/`engines`; minimal layout + health route + responsive shell.
+**What changes:** Next.js (App Router, TypeScript strict) via `create-next-app` using the version Next supports; exact-pinned dependencies; Tailwind CSS; shadcn/ui initialised (copied components only as needed — start with Button, Input, Card, Form primitives); ESLint (+ rules: no float money, module boundaries, `server-only` guards, tenant-id guardrail per the approved D-006 amendment — *corrected 2026-11-26*: no blanket ban on a legitimate company-selection input; lint flags tenant ids in ordinary business-mutation schemas unless that schema is explicitly reviewed on an allow-list), Prettier; scripts (`dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `e2e`, `verify`); `pnpm onlyBuiltDependencies` allow-list reviewed; `.nvmrc`/`engines`; minimal layout + health route + responsive shell.
 **Rule applied first:** *before writing any Next.js application code I read the relevant guides under `node_modules/next/dist/docs/`* (routing/App Router, server actions vs route handlers, caching, request APIs, environment variables, middleware/proxy naming, headers) and note the version-specific findings in the step report. If `create-next-app` generates `AGENTS.md`, `CLAUDE.md` references it via `@AGENTS.md`.
 **Risks:** TypeScript 7 `latest` vs tooling compatibility → use the TS version the scaffold supports and verify typescript-eslint/Vitest/Next; Next 16 behavioural changes; Tailwind 4 + shadcn compatibility; unreviewed postinstall scripts.
 **Acceptance criteria:**
 - AC-B1 `pnpm install --frozen-lockfile` succeeds; `pnpm-lock.yaml` committed; critical packages exact-pinned (no `^`/`latest`).
 - AC-B2 `tsconfig` has `strict: true` (+ `noUncheckedIndexedAccess`); `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build` all pass — output recorded.
 - AC-B3 App starts; `/api/health` returns 200 without touching secrets; shell renders at 360 px, 768 px and 1280 px (manual check noted).
-- AC-B4 Lint rule tests: a fixture file using `parseFloat` on a money identifier, importing a server module into a client component, or declaring `company_id` in an input schema **fails lint**.
+- AC-B4 Lint rule tests: a fixture file using `parseFloat` on a money identifier, importing a server module into a client component, or declaring a tenant id in an ordinary business-mutation schema that is not on the reviewed allow-list **fails lint**, while a legitimate company-selection input passes (*corrected 2026-11-26 per the approved D-006 amendment — no blanket `company_id` ban*).
 - AC-B5 Step report cites the Next.js docs pages read.
 
 ## Step C — Database foundation

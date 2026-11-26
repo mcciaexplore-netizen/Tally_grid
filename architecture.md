@@ -81,7 +81,7 @@ Concurrency: posting and numbering use row locks; no `SERIALIZABLE` required for
 ## 8. Security risks and mitigations
 | # | Risk | Mitigation |
 |---|------|-----------|
-| S1 | Cross-tenant data access (IDOR, forged `company_id`) | D-006 server-derived tenant; FORCE'd RLS; composite FKs; auto-generated isolation tests; never accept `company_id` in input schemas (lint rule on Zod schemas) |
+| S1 | Cross-tenant data access (IDOR, forged `company_id`) | D-006 server-derived tenant; FORCE'd RLS; composite FKs; auto-generated isolation tests; a browser-supplied company id is only a selection hint and is re-verified against membership on every request; tenant ids are kept out of ordinary business-mutation schemas unless explicitly reviewed (lint, no blanket ban — D-006 as approved) |
 | S2 | Service-role/secret key or DB password leaks to browser/repo | Only `NEXT_PUBLIC_*` reach the client; `server-only` import guards; env validated at boot; gitleaks (pre-commit hook + CI) and GitHub push protection where the plan provides it (public repos, or paid private); CI bundle scan; separate secrets per env; rotation |
 | S3 | Supabase Data API exposes tables | Tables in unexposed `app` schema; no grants to `anon`/`authenticated`; CI test on grants (D-004) |
 | S4 | RLS bypass via owner/`postgres` role or `SECURITY DEFINER` mistakes | Runtime role non-owner, `NOBYPASSRLS`; `FORCE RLS`; `SECURITY DEFINER` functions minimal, `SET search_path = ''`, reviewed |
