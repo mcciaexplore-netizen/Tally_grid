@@ -320,4 +320,3 @@ Append-only record of actual outcomes. Do not rewrite earlier entries.
 - Defect found and fixed: one test run failed with a 30 s timeout of the first guardrail test (ESLint cold start on a slow filesystem). Fixed by warming ESLint up in `beforeAll` (separate commit); then 5 normal and 2 CPU-saturated runs all passed 58/58. Not proven impossible to recur.
 - Known limits: the money lint rule is a naming heuristic (Money module in Q2 is the real guard); no CI yet (Q6); screen-reader/cross-browser testing not done.
 - Next eligible item: Q2 (Step D Money module) — first action is a decision proposal only (D-022, Q-006a). Q3's prerequisite (Q1) is now met, but the queue order puts Q2 first. Q2 is **not started**; nothing continues without `APPROVE NEXT STEP`.
-
