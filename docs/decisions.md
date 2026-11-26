@@ -1,6 +1,6 @@
 # Decision Log
 
-Status (updated 2026-11-26, Q0): **Step A complete; Step B not started.** The owner's explicit approvals are **only**:
+Status (updated 2026-11-26, Q1): **Steps A and B complete (queue items Q0, Q1); Step C and later not started.** The owner's explicit approvals are **only**:
 - **D-001** — modular monolith: one application, one database, clear module boundaries, no microservices without a separately approved need.
 - **D-006 (with the owner's amendment)** — identity and tenant authorization derived and verified server-side; a browser-supplied company id is only a selection/request hint, never proof of access.
 - **D-007 (principle only)** — exact decimal arithmetic for money, never JavaScript binary floating-point; `NUMERIC` is the storage direction; **scales, precision, rounding modes and tax/display rounding remain OPEN**.
@@ -88,6 +88,15 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 ### D-013 — Tooling baseline (**Accepted 2026-11-26**, owner)
 - **Owner-approved (2026-11-26, verbatim):** Use Node.js 24 and pnpm with exact dependency version pins and a committed lockfile. Verify compatibility against the actual package versions and installed framework documentation; do not silently upgrade major versions.
 - Node.js 24 LTS, **pnpm** (installed locally), lockfile committed, exact-pinned critical packages. TypeScript: npm `latest` is **7.0.2** (new major); do **not** adopt blindly — use the version `create-next-app` supports and verify `typescript-eslint`, Next, Prisma and Vitest compatibility before moving to 7.x.
+
+- **Verification results (queue item Q1, 2026-11-26) — recorded under the approved decision; none of this changes its wording or any other approved decision.** D-013 required compatibility to be verified against actual packages and the installed framework docs, with no silent major upgrades. Outcome (all exact pins; details and dates in `tech.md` §8):
+  - **TypeScript 5.9.3, not the npm `latest` 7.0.2.** The installed Next.js 16.4.6 docs say TS 7 works for `next build` (it uses the standalone `tsc`), but TS 7 has no JavaScript compiler API, which `typescript-eslint` needs (its peer range is `<6.1.0`). TS 6.0.3 is itself a new major. Revisit as a separate, explicit decision.
+  - **ESLint 10.15.0.** The registry marks 9.39.5 *deprecated* ("no longer supported"); Next's docs state `eslint-config-next@16.4` supports ESLint 10. Three bundled plugins (`eslint-plugin-import`, `-jsx-a11y`, `-react`) still list ESLint ≤ 9 in their peer metadata, so `pnpm-workspace.yaml` carries a narrow, named `peerDependencyRules` allowance for exactly those three edges (verified by deleting the lockfile and re-resolving: no peer warnings, identical lockfile, full lint run works). Delete the allowance when the plugins update.
+  - **Vitest 5.1.1 + vite 7.3.8** (vitest 5 requires `vite` as an explicit peer). Versions released less than 7 days ago were skipped.
+  - **Supply-chain policy:** pnpm `minimumReleaseAge` = 7 days (verified: a 1-day-old version is refused), dependency install scripts disabled (allow-list empty; `esbuild`'s script reviewed and not needed).
+  - **shadcn/ui:** CLI 4.23.0 run once via `pnpm dlx`; `radix` base, "Nova" preset, Button only. The CLI added a runtime dependency on the `shadcn` package (~150 transitive packages) solely to import one stylesheet; that file is **vendored unmodified** with a provenance header instead, and the package, `clsx`, `tailwind-merge` and `lucide-react` were not kept. The preset's Google-hosted Geist font was replaced with a system font stack (no third-party font request).
+  - **Next.js defaults left OFF on purpose:** Cache Components / `use cache` (tenant data must not be cached until a spec justifies it), `experimental.agentFeedback`. **Left ON:** `agentRules` (Next writes a managed block to `AGENTS.md`, now committed and imported from `CLAUDE.md`).
+  - **Owner-visible choices (reversible, tooling/UI only):** shadcn `radix` base vs `base`/`aria`; "Nova" preset; `robots: noindex` until launch; ESLint 10 with the peer allowance.
 
 ### D-014 — Tests run against real PostgreSQL (Proposed)
 - **Decision:** Database behaviour (triggers, RLS, constraints, posting function, reports) is tested only against a real Postgres (local container / CI service), never mocks. Local Docker Desktop is installed; its daemon was not running during the first Phase 0 inspection and **was running (Docker 29.9.2) on 2026-11-26 during Phase 0B planning**.

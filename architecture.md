@@ -159,7 +159,8 @@ Khata_Grid/
 │  └─ components/             # ui/ (shadcn), forms/, layout/, reports/
 ├─ prisma/                    # schema.prisma, migrations/ (SQL incl. hand-written), seed/
 ├─ db/                        # sql/ reference copies of functions/policies (generated into migrations), grants checks
-├─ tests/                     # integration/ (real Postgres), e2e/ (Playwright), fixtures/
+├─ tests/                     # lint/ (guardrail tests, exist), support/, integration/ (real Postgres), e2e/ (Playwright), fixtures/
+├─ tools/                     # eslint-plugin-khata/ (local lint rules: money, tenant-id input, server-only)
 ├─ docs/                      # decisions.md, runbooks/ (restore, rotate-secrets, incident)
 ├─ .github/                   # workflows/, CODEOWNERS, dependabot.yml, PR template
 └─ README.md context.md architecture.md tech.md db.md roadmap.md CLAUDE.md

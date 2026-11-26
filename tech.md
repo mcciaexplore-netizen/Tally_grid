@@ -51,9 +51,36 @@ Microservices, Kafka/queues, Redis, GraphQL, tRPC (Server Actions + typed servic
 ## 5. Local development environment
 Observed 2026-11-26: Node 24.12.0, npm 11.6.2, pnpm 10.33.0, git (global identity configured), GitHub CLI installed but **not logged in**, **Docker 29.9.2 running**. Not installed: `psql`, Supabase CLI. Plan (D-020): Supabase CLI as a pinned devDependency runs the local Postgres + Auth stack in Docker; `psql` is used inside the container. pnpm 10 does not run dependency build scripts unless allow-listed (`onlyBuiltDependencies`) — each allow-listed package is reviewed.
 
-## 6. Version snapshot (informational, 2026-11-26)
+## 6. Version snapshot taken BEFORE pinning (informational, 2026-11-26; superseded by §8)
 next 16.4.6 · react 19.3.1 · typescript 7.0.2 (latest tag) · prisma CLI `latest` 8.0.0-rc.35 / `prev` 7.10.1 · @prisma/client 7.10.1 · @prisma/adapter-pg 7.10.1 · @supabase/supabase-js 2.119.2 · @supabase/ssr 0.12.7 · tailwindcss 4.3.5 · zod 4.6.7 · react-hook-form 7.92.0 · vitest 5.1.2 · @playwright/test 1.65.1 · decimal.js 10.6.0 · pg 8.23.1 · shadcn 4.23.1 · @tanstack/react-query 5.108.4 (not adopted initially).
 
 ## 7. Unverified items to confirm during Phase 0B (each verified at the step named in docs/phase-0b-plan.md)
 Whether custom roles can hold `BYPASSRLS` on hosted Supabase (Phase 6 only); whether personal GitHub Pro suffices to enforce rulesets on a private repo (vendor docs vs community reports disagree); Dependabot on free private repos; Prisma multi-schema + location of `_prisma_migrations`; keys printed by `supabase status`; Supabase CLI local-stack RAM needs on this machine;
 Prisma 7.10 config-file name and multi-schema support; Supabase key naming (publishable vs anon) and recommended server-side session verification call; Supabase direct-connection IPv6 constraint; current Vercel/Supabase prices and plan limits; Next 16 Server Action CSRF/origin behaviour.
+
+## 8. Pinned toolchain (queue item Q1, verified 2026-11-26)
+All exact versions in `package.json`; lockfile committed. "Published" is the registry publish date; the pnpm policy refuses anything younger than 7 days.
+
+| Package | Version | Published | Role / note |
+|---|---|---|---|
+| next | 16.4.6 | 2026-11-09 | App Router, Turbopack default bundler |
+| react, react-dom | 19.3.1 | 2026-10-14 | |
+| typescript | 5.9.3 | 2025-09-30 | **Not 7.0.2** (no JS compiler API for typescript-eslint); TS ≥ 5.1 required by Next |
+| @types/node | 24.19.2 | 2026-10-09 | matches Node 24 (newer patches were < 7 days old) |
+| @types/react, @types/react-dom | 19.3.0 | 2026-09-09 | |
+| eslint | 10.15.0 | 2026-11-13 | 9.x is registry-deprecated; narrow peer allowance for 3 plugins |
+| eslint-config-next | 16.4.6 | 2026-11 | flat config; `next lint` no longer exists |
+| eslint-config-prettier | 10.1.8 | 2025-07-18 | |
+| prettier | 3.10.1 | 2026-11-12 | |
+| tailwindcss, @tailwindcss/postcss | 4.3.5 | 2026-11-06 | Tailwind v4 via PostCSS |
+| tw-animate-css | 1.4.0 | 2025-09-24 | imported by the shadcn preset |
+| class-variance-authority | 0.7.1 | 2024-11-26 | used by the shadcn Button |
+| cn | 0.5.2 | 2026-11-02 | official shadcn-ui class-name helper (repo `shadcn-ui/cn`, no install scripts) |
+| radix-ui | 1.8.1 | 2026-10-12 | Radix primitives (Button uses `Slot`) |
+| server-only | 0.0.1 | 2022-09-03 | build-time guard for server-only modules |
+| vitest | 5.1.1 | 2026-11-18 | needs `vite` as an explicit peer |
+| vite | 7.3.8 | 2026-11-09 | vitest peer |
+| shadcn (CLI) | 4.23.0 | 2026-10-27 | **not installed**; run via `pnpm dlx shadcn@4.23.0` |
+Runtime: Node 24.12.0, pnpm 10.33.0 (`engines` + `packageManager`). `pnpm audit` / `--prod`: no known vulnerabilities (2026-11-26).
+
+**Resolved/verified in Q1 (from §7 "unverified"):** Next 16 behaviour was read from the installed docs (see the Q1 update in `docs/phase-0b-plan.md`): Route Handlers are not cached by default; `next lint` removed; `middleware` renamed `proxy` and documented as *not* a session/authorization solution; Cache Components are opt-in (left off); `agentRules` managed `AGENTS.md` block is on by default (kept). **Still unverified** (belong to later steps): Prisma 7.10 config/multi-schema behaviour, Supabase key naming and session-verification behaviour (Q5), hosted-vendor behaviour, Dependabot on free private repos, Next 16 Server Action origin checks.

@@ -1,6 +1,6 @@
 # Phase 0B — Documentation Review Log and Engineering Foundation Plan
 
-> Status (updated 2026-11-26): the owner accepted this document **as the plan**; this did **not** approve the individual decisions it lists (status per decision: [decision-audit.md](decision-audit.md)). **Step A is complete. Step B has NOT started and waits for the owner's explicit approval; there is a mandatory stop after every implementation step (D-025).** Infrastructure constraints: private GitHub repo on the Free plan; existing Supabase Pro and Vercel Free, no additional spending, no hosted resource touched, no deployment.
+> Status (updated 2026-11-26): the owner accepted this document **as the plan**; this did **not** approve the individual decisions it lists (status per decision: [decision-audit.md](decision-audit.md)). **Steps A and B (queue items Q0, Q1) are complete; Step C and later have NOT started and wait for the owner's explicit approval; there is a mandatory stop after every implementation step (D-025).** Infrastructure constraints: private GitHub repo on the Free plan; existing Supabase Pro and Vercel Free, no additional spending, no hosted resource touched, no deployment.
 > Governing standard: [DEVELOPMENT_STANDARD.md](DEVELOPMENT_STANDARD.md) (mandatory, D-019). This plan is the feature spec for Phase 0B (standard §1) and embeds its Definition of Done (§5, below).
 > Related: [decisions.md](decisions.md) (D-xxx / Q-xxx) · [../roadmap.md](../roadmap.md) · [../architecture.md](../architecture.md) · [../db.md](../db.md) · [../tech.md](../tech.md)
 
@@ -84,7 +84,28 @@ Mandatory stop after every implementation step. After each step: changed files �
 | Conflict found and fixed | `CLAUDE.md`, `architecture.md` and this plan's Step B said "never add `company_id` to input schemas"; the approved D-006 amendment forbids a blanket rule. Wording corrected (this plan's Step B text and AC-B4 are marked *corrected 2026-11-26*) |
 | Remote / push | None created / none made |
 | Not part of any commit | `prompts (2).md` — the owner's execution file; it is untracked and was deliberately left out *(superseded: renamed to `prompts.md` and committed afterwards — see its execution log)*. Its name differs from the `prompts.md` referenced in instructions; the owner decides whether to rename and track it |
-| Next eligible item | Q1 (Step B) — **PENDING APPROVAL**; starts only after the owner reviews this report and says `APPROVE NEXT STEP` |
+| Next eligible item | Q1 (Step B) — **PENDING APPROVAL**; starts only after the owner reviews this report and says `APPROVE NEXT STEP` *(superseded: Q1 done — see the Q1 update)* |
+
+---
+
+# Execution update — 2026-11-26 (Q1): Step B Next.js scaffold and developer tooling DONE
+
+| Item | State |
+|---|---|
+| Queue item | **Q1 — Step B: DONE** |
+| Commit | `e14d538` — scaffold, tooling and guardrails (29 files); docs in the follow-up commit. No push, no remote. |
+| Scope kept | Application shell and developer tooling only. **No** database, Prisma, Supabase, authentication, hosted resources, accounting features or deployment. |
+| Next.js docs read (installed copy, `node_modules/next/dist/docs/`) | `01-app/01-getting-started/01-installation.md` (manual install, TypeScript, linting) · `03-api-reference/05-config/03-eslint.md` (full) · `03-api-reference/05-config/02-typescript.md` (full intro incl. "Using TypeScript 7"; headings and `next-env.d.ts`/typegen sections) · `03-api-reference/06-cli/next.md` (`typegen`, `dev`, `build`) · `01-getting-started/11-css.md` (Tailwind) · `01-getting-started/02-project-structure.md` and `03-api-reference/03-file-conventions/src-folder.md` · `01-getting-started/05-server-and-client-components.md` ("Preventing environment poisoning") · `02-guides/environment-variables.md` and `02-guides/data-security.md` (headings/key statements) · `01-getting-started/16-proxy.md` (limitations) · `01-getting-started/15-route-handlers.md` + `03-file-conventions/route.md` (caching, signatures) · `03-api-reference/05-config/01-next-config-js/` `agentRules.md`, `cacheComponents.md`, `turbopack.md` (root directory), `02-guides/ai-agents.md` (managed instructions), `02-guides/upgrading/version-16.md` (Node/TypeScript minimums, ESLint flat config, `middleware`→`proxy`) · plus `node_modules/next/dist/server/lib/generate-agent-files.js` (confirmed it writes only `AGENTS.md`). Some pages were read in part (headings/targeted sections), as noted. |
+| Version findings | See `docs/decisions.md` D-013 "Verification results" and `tech.md` §8. TypeScript 5.9.3 (TS 7 unsupported by typescript-eslint); ESLint 10.15.0 (9.x deprecated) with a narrow peer allowance; Vitest 5.1.1 + vite 7.3.8; 7-day release-age policy. |
+| Evidence | `pnpm verify` passes (format:check, `lint --max-warnings 0`, typecheck, **58 tests**, build); the same in a **fresh clone** installed with `pnpm install --frozen-lockfile`; `pnpm audit` and `pnpm audit --prod`: no known vulnerabilities; HTTP smoke of the production server (200/405/404, headers) and `next dev`; real screenshots at 360/768/1280 px; Gitleaks 8.30.1 staged scan 0 findings. |
+| AC-B1 install/pins/lockfile | **Met** — all 20 direct dependencies are exact versions (checked by script); lockfile committed and reproducible (deleted and re-resolved: byte-identical); `pnpm install --frozen-lockfile` succeeds in a fresh clone |
+| AC-B2 strict TS; typecheck/lint/format/build pass | **Met** — `strict` + `noUncheckedIndexedAccess`; all four pass |
+| AC-B3 app starts; `/api/health` 200 without secrets; responsive | **Met** — verified with the production and dev servers; layout checked visually at 360 (true 360 px viewport via iframe), 768 and 1280 px. Not a screen-reader or cross-browser test (Edge only) |
+| AC-B4 lint guardrail fixtures fail lint | **Met, with the D-006 correction** — 54 guardrail tests run the real ESLint config; additionally four deliberately bad files made `pnpm lint` exit 1 with 8 errors, then clean after removal. The tenant-id rule is **not** a blanket ban (reviewed schemas allowed) |
+| AC-B5 docs cited | **Met** — list above |
+| Defect found and fixed during Q1 | **Intermittent test timeout.** One `vitest` run (during evidence gathering, after the scaffold commit) failed: the first guardrail test timed out at 30 s because it paid ESLint's one-time cold start (Next config + typescript-eslint + plugins loaded from a slow filesystem). Fixed in a follow-up commit by warming ESLint up once in `beforeAll` with its own 180 s timeout. Afterwards: 5 consecutive normal runs and 2 runs under saturated CPU all passed (58/58). The fix is supported by this evidence, not proven against every possible environment. `.vitest/` (Vitest 5's output folder) was also added to `.gitignore`. |
+| Known limits | The money rule is a **naming heuristic** (e.g. `gross.toFixed(2)` was *not* flagged because `gross` is not a money-like name); the real guard is the Money module (Q2). No CI exists yet (Q6): `pnpm verify` is a local gate and GitHub cannot block merges on the Free plan (D-021). |
+| Next eligible item | Q2 (Step D Money module) — its first action is a **decision proposal** for scale/precision/range/serialization/rejection rules (D-022, Q-006a); implementation only after you approve. Q3's stated prerequisite (Q1) is now met, but the queue order puts Q2 first. Neither starts without `APPROVE NEXT STEP`. |
 
 ---
 
@@ -159,7 +180,7 @@ A Source control ─► B Scaffold ─► D Money (needs B) ─► E1 Env valida
 - AC-A3 gitleaks scan of the repository: 0 findings (or findings explained).
 - AC-A4 `docs/runbooks/github-setup.md` exists and states honestly which protections are enforceable under the chosen option.
 
-## Step B — Application scaffold
+## Step B — Application scaffold *(done 2026-11-26 — see the Q1 update above; the text below is the original plan, with D-006-related wording corrected)*
 **What changes:** Next.js (App Router, TypeScript strict) via `create-next-app` using the version Next supports; exact-pinned dependencies; Tailwind CSS; shadcn/ui initialised (copied components only as needed — start with Button, Input, Card, Form primitives); ESLint (+ rules: no float money, module boundaries, `server-only` guards, tenant-id guardrail per the approved D-006 amendment — *corrected 2026-11-26*: no blanket ban on a legitimate company-selection input; lint flags tenant ids in ordinary business-mutation schemas unless that schema is explicitly reviewed on an allow-list), Prettier; scripts (`dev`, `build`, `lint`, `typecheck`, `format:check`, `test`, `test:db`, `e2e`, `verify`); `pnpm onlyBuiltDependencies` allow-list reviewed; `.nvmrc`/`engines`; minimal layout + health route + responsive shell.
 **Rule applied first:** *before writing any Next.js application code I read the relevant guides under `node_modules/next/dist/docs/`* (routing/App Router, server actions vs route handlers, caching, request APIs, environment variables, middleware/proxy naming, headers) and note the version-specific findings in the step report. If `create-next-app` generates `AGENTS.md`, `CLAUDE.md` references it via `@AGENTS.md`.
 **Risks:** TypeScript 7 `latest` vs tooling compatibility → use the TS version the scaffold supports and verify typescript-eslint/Vitest/Next; Next 16 behavioural changes; Tailwind 4 + shadcn compatibility; unreviewed postinstall scripts.
