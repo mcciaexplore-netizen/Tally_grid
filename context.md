@@ -28,7 +28,7 @@ Referenced by ID from tests, DB constraints and reviews.
 | INV-03 | Posted vouchers/lines cannot be updated or deleted | DB triggers + revoked privileges |
 | INV-04 | Corrections are reversals that preserve the original and link to it | `voucher_reversals`, no mutation of originals |
 | INV-05 | Audit log is append-only | Revoked UPDATE/DELETE + trigger |
-| INV-06 | A user can only touch companies where they hold an active membership; company is never taken from client input | `withUser()`/`withTenant()` + FORCE'd RLS + composite FKs (D-005/006/024) |
+| INV-06 | A user can only touch companies where they hold an active membership; company is never taken from client input | `withUser()`/`withTenant()` + FORCE'd RLS + composite FKs (D-005/006/024) — **guardrail against application mistakes, not a boundary against SQL injection or a compromised app** ([security-design-review.md](docs/security-design-review.md) §2) |
 | INV-07 | No floating-point arithmetic on money or quantity | `numeric` + `Decimal` + lint (D-007) |
 | INV-08 | A posted voucher's date lies inside an open financial year of its company; FYs of a company never overlap | Trigger + exclusion constraint |
 | INV-09 | Financial reports derive only from posted accounting entries | D-010, reconciliation tests |

@@ -1,8 +1,74 @@
 # Phase 0B — Documentation Review Log and Engineering Foundation Plan
 
-> Status: **ACCEPTED by the owner on 2026-11-26** (with infrastructure decisions: private GitHub repo on Free; existing Supabase Pro not to be touched without specific approval; Vercel Free, no deployment; no other paid services). **Step A authorised and executed; Steps B onward await separate approval.**
+> Status (updated 2026-11-26): the owner accepted this document **as the plan**; this did **not** approve the individual decisions it lists (status per decision: [decision-audit.md](decision-audit.md)). **Step A is complete. Step B has NOT started and waits for the owner's explicit approval; there is a mandatory stop after every implementation step (D-025).** Infrastructure constraints: private GitHub repo on the Free plan; existing Supabase Pro and Vercel Free, no additional spending, no hosted resource touched, no deployment.
 > Governing standard: [DEVELOPMENT_STANDARD.md](DEVELOPMENT_STANDARD.md) (mandatory, D-019). This plan is the feature spec for Phase 0B (standard §1) and embeds its Definition of Done (§5, below).
 > Related: [decisions.md](decisions.md) (D-xxx / Q-xxx) · [../roadmap.md](../roadmap.md) · [../architecture.md](../architecture.md) · [../db.md](../db.md) · [../tech.md](../tech.md)
+
+---
+
+# Execution update — 2026-11-26: Step A completed and audited
+
+> This section is dated and additive. The review log (Part 1) and the plan (Part 2) below are kept as written, except where Part 2 wording was corrected for status (marked *corrected 2026-11-26*).
+
+## U.1 Repository state at the end of Step A
+| Item | State |
+|---|---|
+| Step A | **Completed** |
+| Branch | `main` |
+| Commit | `0d5171f8304e206cec03906b2865c21e62c9136e` (single commit, 15 files, 1,372 lines) |
+| Working tree | **Clean** at that commit |
+| GitHub remote | **None** (owner creates the private repository; see [runbooks/github-setup.md](runbooks/github-setup.md)) |
+| Next.js scaffold | **None** |
+| Dependencies installed | **None** (no `package.json`, no `node_modules`) |
+| Database | **Not started, not modified** |
+| Supabase / Vercel / GitHub resources | **Not touched / not changed / not created** |
+| Files in the initial commit (15) | `.gitattributes`, `.gitignore`, `CLAUDE.md`, `README.md`, `SECURITY.md`, `architecture.md`, `context.md`, `db.md`, `roadmap.md`, `tech.md`, `docs/DEVELOPMENT_STANDARD.md`, `docs/decisions.md`, `docs/phase-0b-plan.md`, `docs/runbooks/github-setup.md`, `docs/templates/feature-spec.md` |
+| Deviation from the plan's wording | The plan said the first commit would hold "the 11 documentation files"; it holds the documentation set plus `.gitignore`, `.gitattributes`, `SECURITY.md` (15 files) |
+| **Known defect in that commit** | `docs/decisions.md` in commit `0d5171f` wrongly marks D-001…D-007, D-009…D-011, D-013…D-016, D-020, D-022…D-024 as *Accepted*. Corrected in the working tree (uncommitted, awaiting your instruction). **Do not push `0d5171f` as the record of approvals; commit the corrections first if you want the remote to be accurate.** |
+
+## U.2 Step A acceptance criteria
+| AC | Result | Evidence |
+|---|---|---|
+| AC-A1 one clean commit with only intended files; clean tree | **Met** | `git log`: 1 commit; `git status`: clean; 15 files listed above |
+| AC-A2 `.gitignore` excludes secrets/generated/local files; `.env.example` allowed | **Met** | U.4 |
+| AC-A3 Gitleaks scan: 0 findings (or explained) | **Met** | U.3 — Gitleaks 8.30.1, history + working tree, 0 findings; positive control passed |
+| AC-A4 `github-setup.md` exists and is honest about enforceability | **Met** | `docs/runbooks/github-setup.md` §7 |
+
+## U.3 Gitleaks scan (replaces the earlier pattern-only scan as the AC-A3 evidence)
+- **Tool/version:** Gitleaks **8.30.1** (release v8.30.1, published 2026-03-21 by the project's maintainer account; <https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1>). Windows x64 asset `gitleaks_8.30.1_windows_x64.zip`.
+- **Integrity verification:** SHA-256 `d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e` matched in three places: computed locally, the release's `gitleaks_8.30.1_checksums.txt`, and GitHub's API digest for the asset. Zip listing inspected before extraction (3 entries, no unsafe paths). SHA-256 of the extracted `gitleaks.exe`: `17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c`. **Limit:** the release publishes no signature or provenance file, so this proves integrity against the release page, not an independent authenticity proof.
+- **Handling:** downloaded and extracted into a fresh scratch directory **outside the repository**; not installed system-wide; nothing added to the project.
+- **Commands (current CLI per `gitleaks --help`: `git` and `dir` sub-commands):**
+  - History: `gitleaks git --no-banner --no-color --redact -v --report-format json --report-path <scratch>/history-report.json --exit-code 1 .`
+  - Working tree: `gitleaks dir --no-banner --no-color --redact -v --report-format json --report-path <scratch>/dir-report.json --exit-code 1 .`
+- **Scope:** history = 1 commit (`0d5171f`); working tree = 15 files, ~147 KB; built-in default ruleset (no custom config, no `.gitleaksignore`); `--redact` on so no secret value can appear in output.
+- **Result:** history — "1 commits scanned … no leaks found", exit code 0, report 0 findings. Working tree — "no leaks found", exit code 0, report 0 findings.
+- **Positive control:** a throwaway repository in the scratch directory (outside the project) holding a fake AWS access key and a fake GitHub token → Gitleaks reported 2 findings (`aws-access-token`, `github-pat`), exit code 1, and the fake values were absent from both the JSON report and the console (redaction verified).
+- **Limits:** pattern- and entropy-based, so it cannot find secrets that match no rule; the history is a single commit, so history coverage is trivial today. To be re-run in Step F (pre-commit hook and CI) and before any push.
+- Replaces the earlier hand-written pattern scan, whose path check had a regex-escaping false negative that was caught and corrected.
+
+## U.4 `.gitignore` verification (commands and actual results)
+1. `git check-ignore -q -- <path>` loop: 38 sensitive/generated paths **ignored**, 15 must-track paths **not ignored** → PASS.
+2. Behavioural test in a scratch **clone** (so the real working tree stayed untouched): `git clone` → created 22 sensitive-pattern files (`.env`, `.env.local`, `.env.production`, `.ENV`, `secret.pem`, `server.key`, `dump.sql.gz`, `backup.dump`, `local.sqlite`, `imports/customers.csv`, `exports/ledger.xlsx`, `node_modules/…`, `.next/…`, `supabase/.env`, `supabase/.temp/…`, `coverage/…`, `test-results/…`, `next-env.d.ts`, `tsconfig.tsbuildinfo`, `service-account-prod.json`, `.claude/settings.local.json`, `backups/prod.sql`) and 7 legitimate files (`.env.example`, `supabase/.env.example`, `supabase/config.toml`, `prisma/migrations/0001/migration.sql`, `tests/fixtures/a/b.csv`, `.vscode/extensions.json`, `package.json`) → `git add -A --dry-run` listed **exactly the 7 legitimate files and none of the 22** → PASS.
+3. `git check-ignore -v` attributed the matching rule for 10 representative paths (e.g. `.gitignore:11:*.env`, `.gitignore:17:*.pem`, `.gitignore:67:imports/`).
+- **Observation (not a failure):** on Windows `core.ignorecase=true`, so `.ENV` was ignored; on a case-sensitive file system (Linux CI) it would not match `.env*`. Low risk; to be reviewed in Step F (case-insensitive patterns or the gitleaks net).
+
+## U.5 Closeout corrections made 2026-11-26 (working tree, **not committed**)
+1. Decision statuses corrected: only D-008, D-017, D-018, D-019, D-021, D-025 are Accepted; all others Proposed (`decisions.md`).
+2. `decision-audit.md` created (exact statements, status, recommendations, step-blocking analysis).
+3. `security-design-review.md` created; amendments proposed on D-002, D-005, D-006, D-011, D-015, D-016, D-024; open security decisions SD-01…SD-12 recorded (`decisions.md` Part E).
+4. D-025 recorded (mandatory stop after every step); wording in this plan, `CLAUDE.md`, `roadmap.md`, `README.md` corrected.
+5. Overclaims about tenant isolation withdrawn in `README.md`, `context.md`, `db.md`, `architecture.md`.
+6. Starting-state/status wording corrected in this document (marked below).
+
+## U.6 Proposed additions to the Phase 0B acceptance criteria (pending approval; existing ACs unchanged)
+AC-C8 (SECURITY DEFINER catalog test) · AC-C9 (privilege-matrix test, `auth` isolation, `_prisma_migrations`) · AC-C10 (FORCE + owner behaviour documented) · AC-E8 (documented-limitation test: `app_runtime` can set another user's context) · AC-E9 (lint: unsafe raw SQL, session-level `set_config`) · AC-E10 (forged/expired/absent session rejected; no `getSession()` authorization) · AC-E11 (identical response for non-member vs nonexistent company). Definitions: [security-design-review.md](security-design-review.md) §10.
+
+## U.7 Not verified
+No database, Supabase stack, Next.js or CI has been run in this session; all PostgreSQL-behaviour statements in the security review are documented behaviour that Step C must demonstrate. GitHub-side settings and enforcement are unverified until you create the repository. The Gitleaks binary's authenticity beyond the release-page checksum is unverified. The existing Supabase Pro project (region, JWT signing-key type, roles) has not been inspected.
+
+## U.8 Execution control (D-025)
+Mandatory stop after every implementation step. After each step: changed files · migrations · actual tests and results · acceptance criteria met/unmet · security observations · unresolved decisions · what was not verified. Step B starts only on your explicit approval.
 
 ---
 
@@ -39,7 +105,7 @@ Q-002 inventory valuation · Q-003 GST scope · Q-005 year-end · Q-006a/b round
 **Objective:** a production-oriented engineering foundation — source control, Next.js scaffold, PostgreSQL/Prisma, exact-decimal Money module, security foundation, CI, and a **walking skeleton** with real sign-in and verified tenant isolation.
 **Out of scope (explicit):** any accounting module (groups, ledgers, vouchers, reports, inventory, GST, financial years), sign-up/invitations/MFA/roles UI (Phase 1A), staging/production deployment, paid services, hosted Supabase/Vercel projects, creating the GitHub remote (unless you approve Step A.3).
 
-## 2.2 Starting state (verified 2026-11-26)
+## 2.2 Starting state at plan time (*corrected 2026-11-26: historical — current state is in the Execution update, U.1*)
 Empty git-less folder (at plan time; the documentation set has since been written) · Node 24.12 · pnpm 10.33 · git with identity configured · gh installed, **not logged in** · **Docker 29.9.2 running** · `psql` and Supabase CLI not installed · Next.js docs not available until installed (rule: read `node_modules/next/dist/docs/` first).
 
 ## 2.3 Execution order and dependencies
@@ -51,9 +117,10 @@ A Source control ─► B Scaffold ─► D Money (needs B) ─► E1 Env valida
                                    │
                     F CI & quality (needs B,C,D,E) ─► W Walking skeleton (needs C,E2 + real Auth)
 ```
-Each step ends with a **checkpoint report** and waits for your go-ahead only if something unexpected happened or a decision is needed; otherwise I proceed to the next step. (Tell me if you prefer a mandatory stop after every step.) Each step is its own commit(s).
+*(Corrected 2026-11-26 per D-025.)* **There is a mandatory stop after every implementation step.** Each step ends with a report (changed files · migrations · actual tests and results · acceptance criteria met/unmet · security observations · unresolved decisions · what was not verified) and the next step starts only on your explicit approval. Commits are made only when you ask.
 
 ## 2.4 Decisions needing your approval with this plan
+> **Corrected 2026-11-26:** accepting this plan did **not** approve the decisions below. Their current status, exact wording, recommendations and which step each one blocks are in [decision-audit.md](decision-audit.md); security amendments are in [security-design-review.md](security-design-review.md). Only D-008, D-017, D-018, D-019, D-021 and D-025 are approved.
 | ID | Decision | Recommendation |
 |---|---|---|
 | D-001…D-016 | Remaining first-draft architecture decisions (still `Proposed`) | Approve (or amend) — required by the standard before building |
@@ -155,7 +222,7 @@ Each step ends with a **checkpoint report** and waits for your go-ahead only if 
 
 ## 2.5 Definition of Done — verbatim from DEVELOPMENT_STANDARD.md §5 (to be ticked with evidence at the end of Phase 0B)
 - [ ] Business requirements and acceptance criteria are documented. *(this plan; ACs above)*
-- [ ] Architecture and data model are approved. *(requires your approval of this plan and D-001…D-016, D-020…D-024)*
+- [ ] Architecture and data model are approved. *(requires your explicit approval of each decision a step depends on — see [decision-audit.md](decision-audit.md))*
 - [ ] Server-side validation and business rules are implemented.
 - [ ] Authentication, authorization and tenant isolation are enforced.
 - [ ] Database constraints and migrations are in place.

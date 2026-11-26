@@ -95,7 +95,7 @@ CREATE POLICY tenant_isolation ON app.ledgers
   USING      (company_id = app.current_company_id() AND app.is_member(company_id))
   WITH CHECK (company_id = app.current_company_id() AND app.is_member(company_id));
 ```
-*Illustrative only; final SQL for `users`/`companies`/`memberships` is written and reviewed in Phase 0B (tests first), the rest in Phase 1A.* Fine-grained permissions (who may post) are enforced in the service layer; RLS guarantees isolation. Optional later: read-only policy variants for Viewer/Auditor.
+*Illustrative only; final SQL for `users`/`companies`/`memberships` is written and reviewed in Phase 0B (tests first), the rest in Phase 1A.* Fine-grained permissions (who may post) are enforced in the service layer; RLS provides tenant-isolation *guardrails* against application mistakes — **not** a boundary against SQL injection or a compromised application, because any SQL run as `app_runtime` can set `app.user_id`/`app.company_id` ([security-design-review.md](docs/security-design-review.md) §2). Privilege matrix, `SECURITY DEFINER` rules and migration-table handling: same document §4–§8 (proposed). Optional later: read-only policy variants for Viewer/Auditor.
 
 ## 7. Reporting queries (D-010)
 - View `app.posted_lines` = `voucher_lines ⨝ vouchers WHERE status='posted'` (security-invoker, so RLS applies).
