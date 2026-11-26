@@ -101,6 +101,7 @@ playwright-report/
 playwright/.cache/
 blob-report/
 .vitest-cache/
+.vitest/
 *.log
 npm-debug.log*
 yarn-debug.log*

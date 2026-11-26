@@ -12,9 +12,14 @@ import { beforeAll, describe, expect, it } from "vitest";
 const root = path.resolve(__dirname, "../..");
 let eslint: ESLint;
 
-beforeAll(() => {
+// ESLint loads Next.js' config, typescript-eslint and the plugins from disk on its FIRST lint call,
+// which can take tens of seconds on a slow or busy filesystem. Pay that cold start once, here, with
+// its own generous timeout, so no individual test can time out because it happened to run first
+// (an intermittent 30 s timeout of the first test was observed before this warm-up was added).
+beforeAll(async () => {
   eslint = new ESLint({ cwd: root, overrideConfigFile: path.join(root, "eslint.config.mjs") });
-});
+  await eslint.lintText("export {};", { filePath: path.join(root, "src/lib/warmup.ts") });
+}, 180_000);
 
 async function lint(code: string, filePath: string): Promise<Linter.LintMessage[]> {
   const [result] = await eslint.lintText(code, { filePath: path.join(root, filePath) });
