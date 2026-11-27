@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 import "./globals.css";
 
@@ -14,7 +15,10 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  // Render per request: Next.js can only stamp the per-request CSP nonce (src/proxy.ts) on dynamically
+  // rendered pages, and accounting data must never be statically cached across users anyway.
+  await connection();
   return (
     <html lang="en" className="font-sans">
       <body className="flex min-h-dvh flex-col">

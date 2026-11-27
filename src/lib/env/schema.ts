@@ -1,0 +1,96 @@
+/**
+ * Environment validation (pure, no I/O) - queue item Q3, build standard §2/§3, INV-10.
+ *
+ * Rules enforced here:
+ *  1. Every variable the server needs is declared in ONE schema and validated at boot (fail fast).
+ *  2. A missing/invalid configuration is reported by VARIABLE NAME and PROBLEM only. Values are never
+ *     put in an error: they may be secrets (a wrong value pasted into the wrong variable is common).
+ *  3. Development/test may default NON-secret settings; production never guesses (NODE_ENV is required).
+ *  4. Nothing secret-like may be exposed to the browser: any `NEXT_PUBLIC_*` variable must be declared in
+ *     DECLARED_PUBLIC_ENV (currently none) and must not have a secret-like name.
+ *
+ * Reading `process.env` happens only in ./../env.server.ts; this module takes the source as an argument so
+ * every case can be tested without touching the real environment.
+ */
+import { z } from "zod";
+
+export const LOG_LEVELS = ["debug", "info", "warn", "error", "silent"] as const;
+export type LogLevelSetting = (typeof LOG_LEVELS)[number];
+
+/** Public (browser-visible) variables that are ALLOWED to exist. Empty on purpose; add with a review. */
+export const DECLARED_PUBLIC_ENV: readonly string[] = [];
+
+/** Names that must never be public, whatever the prefix. Matches the intent of INV-10. */
+const SECRET_LIKE_NAME =
+  /(SECRET|PASSWORD|PASSWD|PRIVATE|SERVICE_?ROLE|DATABASE_URL|DB_URL|CONNECTION_STRING|JWT|CREDENTIAL|API_?KEY)/i;
+
+export type EnvProblem = "missing" | "invalid" | "forbidden_public" | "undeclared_public";
+export interface EnvIssue {
+  readonly name: string;
+  readonly problem: EnvProblem;
+}
+
+/** Thrown for any configuration problem. The message lists names and problems only - never values. */
+export class EnvValidationError extends Error {
+  readonly issues: readonly EnvIssue[];
+
+  constructor(issues: readonly EnvIssue[]) {
+    super(
+      `Invalid environment configuration: ${issues.map((i) => `${i.name} (${i.problem})`).join(", ")}. ` +
+        "Values are never shown. See .env.example for the variables and their rules.",
+    );
+    this.name = "EnvValidationError";
+    this.issues = issues;
+  }
+}
+
+const serverSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]),
+  LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
+});
+
+export interface ServerEnv {
+  readonly NODE_ENV: "development" | "test" | "production";
+  /** Resolved log level: explicit value, else development "debug", test "silent", production "info". */
+  readonly LOG_LEVEL: LogLevelSetting;
+}
+
+export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+/** Problems with NEXT_PUBLIC_* variables present in the source (browser-exposure guard). */
+export function checkPublicEnvNames(source: EnvSource): EnvIssue[] {
+  const issues: EnvIssue[] = [];
+  for (const name of Object.keys(source)) {
+    if (!name.startsWith("NEXT_PUBLIC_")) continue;
+    if (SECRET_LIKE_NAME.test(name)) issues.push({ name, problem: "forbidden_public" });
+    else if (!DECLARED_PUBLIC_ENV.includes(name)) issues.push({ name, problem: "undeclared_public" });
+  }
+  return issues;
+}
+
+/**
+ * Validate a raw environment. Empty or whitespace-only values count as unset. Throws EnvValidationError
+ * (names and problems only) on any problem; returns a frozen, typed object otherwise.
+ */
+export function parseServerEnv(source: EnvSource): ServerEnv {
+  const raw: Record<string, string | undefined> = {};
+  for (const key of Object.keys(serverSchema.shape)) {
+    const value = source[key];
+    raw[key] = value === undefined || value.trim() === "" ? undefined : value;
+  }
+
+  const issues: EnvIssue[] = [];
+  const parsed = serverSchema.safeParse(raw);
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      const name = String(issue.path[0] ?? "ENV");
+      issues.push({ name, problem: raw[name] === undefined ? "missing" : "invalid" });
+    }
+  }
+  issues.push(...checkPublicEnvNames(source));
+  if (issues.length > 0 || !parsed.success) throw new EnvValidationError(issues);
+
+  const { NODE_ENV, LOG_LEVEL } = parsed.data;
+  const defaultLevel: LogLevelSetting = NODE_ENV === "production" ? "info" : NODE_ENV === "test" ? "silent" : "debug";
+  return Object.freeze({ NODE_ENV, LOG_LEVEL: LOG_LEVEL ?? defaultLevel });
+}

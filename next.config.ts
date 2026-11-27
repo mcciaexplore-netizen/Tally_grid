@@ -1,11 +1,12 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { staticSecurityHeaders } from "./src/lib/security-headers";
 
 /**
  * Next.js configuration (Next.js 16, App Router, Turbopack by default).
  *
- * Deliberately minimal for Phase 0B Step B. Security headers, CSP and environment
- * validation are added in queue item Q3; nothing here reads environment variables.
+ * Minimal. Static security headers are added here (Q3); the nonce CSP is in src/proxy.ts; environment
+ * validation runs at boot from src/instrumentation.ts. Only NODE_ENV (framework-set) is read here.
  *
  * NOT enabled on purpose:
  * - `cacheComponents` / "use cache": tenant-scoped data must not be cached until a feature
@@ -13,8 +14,14 @@ import type { NextConfig } from "next";
  * - `experimental.agentFeedback`: not authorised by the project owner.
  */
 const projectRoot = path.resolve(__dirname);
+// NODE_ENV is set by the Next.js CLI (`next dev` / `next build` / `next start`), not by a secret.
+const isProduction = process.env.NODE_ENV === "production";
 
 const nextConfig: NextConfig = {
+  // Static security headers on every response (API routes included). The per-request nonce CSP is in src/proxy.ts.
+  async headers() {
+    return [{ source: "/:path*", headers: staticSecurityHeaders(isProduction).map((h) => ({ ...h })) }];
+  },
   reactStrictMode: true,
   // Do not advertise the framework in an `X-Powered-By` response header.
   poweredByHeader: false,
