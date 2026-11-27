@@ -113,7 +113,11 @@ describe("withTenant (D-024, AC-E5): verified membership first, then company con
     const seen = await withTenant(A, f.companyX, async (tx, ctx) => {
       const setting = await tx.$queryRaw<{ c: string; u: string }[]>`
         SELECT current_setting('app.company_id') AS c, current_setting('app.user_id') AS u`;
-      const roles = ids(await tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM app.roles`);
+      // the shared database may also hold the demo seed's system roles: look only at THIS fixture's roles
+      const fixtureRoles = [f.systemRole, f.roleX, f.roleY];
+      const roles = ids(await tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM app.roles`).filter((id) =>
+        fixtureRoles.includes(id),
+      );
       return { ctx, setting: setting[0], roles };
     });
     expect(seen.ctx).toEqual({ user: A, companyId: f.companyX });
@@ -222,7 +226,10 @@ describe("transaction-local context: nothing leaks, everything rolls back", () =
           : ([B, f.companyY, [f.systemRole, f.roleY].sort()] as const);
       return withTenant(user, company, async (tx, ctx) => {
         await new Promise((r) => setTimeout(r, Math.random() * 8)); // force interleaving
-        const roles = ids(await tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM app.roles`);
+        const fixtureRoles = [f.systemRole, f.roleX, f.roleY];
+        const roles = ids(await tx.$queryRaw<{ id: string }[]>`SELECT id::text FROM app.roles`).filter((id) =>
+          fixtureRoles.includes(id),
+        );
         const me = (
           await tx.$queryRaw<
             { u: string; c: string }[]

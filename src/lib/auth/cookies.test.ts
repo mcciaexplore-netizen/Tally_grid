@@ -4,6 +4,7 @@ import {
   REFRESH_SKEW_SECONDS,
   accessMaxAge,
   cookieNames,
+  expiredCookieOptions,
   sessionCookieOptions,
   shouldRefresh,
   unverifiedExpiry,
@@ -46,6 +47,20 @@ describe("cookie names and options", () => {
     expect(accessMaxAge(0)).toBe(0);
     expect(accessMaxAge(-1)).toBe(0);
     expect(accessMaxAge(undefined)).toBe(0);
+  });
+});
+
+describe("expiredCookieOptions (clearing a session cookie)", () => {
+  it("carries the full attribute set, Max-Age=0 AND an epoch Expires", () => {
+    expect(expiredCookieOptions(true)).toEqual({
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 0,
+      expires: new Date(0),
+    });
+    expect(expiredCookieOptions(false).secure).toBe(false);
   });
 });
 

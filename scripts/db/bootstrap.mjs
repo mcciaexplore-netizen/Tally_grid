@@ -10,13 +10,18 @@
  *   app_runtime the application's connection role: NOT owner, NOT BYPASSRLS, NOT superuser, no DDL. Gets
  *               exactly the table privileges the migrations grant it. Statement / lock / idle-in-transaction
  *               timeouts are set on the role.
+ *   app_definer NOLOGIN owner of the (few, reviewed) SECURITY DEFINER functions (SD-04, D-037): NOT superuser, NOT
+ *               BYPASSRLS, no password, nobody can connect as it. app_owner may SET ROLE to it only to hand a
+ *               function over to it during a migration.
  *   anon, authenticated, service_role (Supabase API roles) get NO privilege on `app` or `app_meta`.
  * Passwords come from the git-ignored infra/local/.env and are never printed.
  */
 import pg from "pg";
 import { localConnection } from "./lib.mjs";
 
-const APP_ROLE_ATTRS = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT";
+const UNPRIVILEGED = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT";
+const APP_ROLE_ATTRS = `LOGIN ${UNPRIVILEGED}`;
+const DEFINER_ROLE_ATTRS = `NOLOGIN ${UNPRIVILEGED}`;
 
 async function main() {
   const owner = localConnection("app_owner");
@@ -48,6 +53,23 @@ async function main() {
       await client.query(stmt[0].sql);
     }
 
+    // The NOLOGIN owner of SECURITY DEFINER functions. Never given a password; never able to connect.
+    {
+      const { rows } = await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'app_definer'");
+      if (rows.length === 0) await client.query(`CREATE ROLE app_definer ${DEFINER_ROLE_ATTRS}`);
+      const { rows: attrs } = await client.query(
+        `SELECT NOT rolcanlogin AS nologin, NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) AS unprivileged
+           FROM pg_roles WHERE rolname = 'app_definer'`,
+      );
+      if (!attrs[0]?.nologin || !attrs[0]?.unprivileged) {
+        throw new Error(
+          "role app_definer exists with unexpected attributes; run `pnpm db:reset` to rebuild the local stack",
+        );
+      }
+      // app_owner may hand functions over to it (ALTER FUNCTION ... OWNER TO) but never inherits its rights.
+      await client.query("GRANT app_definer TO app_owner WITH INHERIT FALSE, SET TRUE");
+    }
+
     // Runtime guard rails: a runaway or stuck statement cannot hold the pool forever.
     await client.query("ALTER ROLE app_runtime SET statement_timeout = '15s'");
     await client.query("ALTER ROLE app_runtime SET lock_timeout = '5s'");
@@ -68,7 +90,7 @@ async function main() {
       await client.query("RESET ROLE");
       await client.query("REVOKE app_owner FROM postgres");
     }
-    console.log("Bootstrap complete: roles app_owner and app_runtime, schemas app and app_meta.");
+    console.log("Bootstrap complete: roles app_owner, app_runtime and app_definer, schemas app and app_meta.");
   } finally {
     await client.end();
   }

@@ -32,12 +32,34 @@ function secret() {
   return randomBytes(33).toString("base64url");
 }
 
-/** Create infra/local/.env with random local-only secrets if it does not exist. Never overwrites. */
+/** Generated only when first needed (the demo seed / E2E tests); older env files simply gain the line. */
+const OPTIONAL_KEYS = ["DEMO_USER_PASSWORD"];
+
+/**
+ * Create infra/local/.env with random local-only secrets if it does not exist; add any optional key that an
+ * older file lacks. Never overwrites an existing value. Returns true when the file was created.
+ */
 export function ensureLocalEnv() {
-  if (existsSync(ENV_FILE)) return false;
-  const body = KEYS.map((k) => `${k}=${secret()}`).join("\n") + "\n";
-  writeFileSync(ENV_FILE, body, { mode: 0o600 });
-  return true;
+  if (!existsSync(ENV_FILE)) {
+    const body = [...KEYS, ...OPTIONAL_KEYS].map((k) => `${k}=${secret()}`).join("\n") + "\n";
+    writeFileSync(ENV_FILE, body, { mode: 0o600 });
+    return true;
+  }
+  const text = readFileSync(ENV_FILE, "utf8");
+  const missing = OPTIONAL_KEYS.filter((k) => !new RegExp(`^${k}=`, "m").test(text));
+  if (missing.length > 0) {
+    const sep = text.endsWith("\n") ? "" : "\n";
+    writeFileSync(ENV_FILE, text + sep + missing.map((k) => `${k}=${secret()}`).join("\n") + "\n", { mode: 0o600 });
+  }
+  return false;
+}
+
+/** The password of the demo users (random, local-only, from infra/local/.env). */
+export function demoPassword() {
+  ensureLocalEnv();
+  const value = loadLocalEnv().DEMO_USER_PASSWORD;
+  if (!value) throw new Error("DEMO_USER_PASSWORD missing from infra/local/.env");
+  return value;
 }
 
 export function loadLocalEnv() {

@@ -24,6 +24,8 @@ export interface SessionCookieOptions {
   readonly sameSite: "lax";
   readonly path: "/";
   readonly maxAge: number;
+  /** Only on expired (clearing) cookies, see `expiredCookieOptions`. */
+  readonly expires?: Date;
 }
 
 export function sessionCookieOptions(isProduction: boolean, maxAgeSeconds: number): SessionCookieOptions {
@@ -34,6 +36,17 @@ export function sessionCookieOptions(isProduction: boolean, maxAgeSeconds: numbe
     path: "/",
     maxAge: Math.max(0, Math.floor(maxAgeSeconds)),
   };
+}
+
+/**
+ * Options that EXPIRE a session cookie: the full attribute set (a `__Host-` cookie is only accepted with
+ * `Secure; Path=/`, so a bare delete is ignored) plus BOTH `Max-Age=0` and an epoch `Expires`. The `Expires` is not
+ * redundancy: when a response from the proxy is followed by a redirect, Next.js re-parses the proxy's Set-Cookie and
+ * drops falsy attributes, so `Max-Age=0` alone is lost and the browser keeps an empty session cookie (found by the
+ * E2E suite). A Date object survives that round trip.
+ */
+export function expiredCookieOptions(isProduction: boolean): SessionCookieOptions {
+  return { ...sessionCookieOptions(isProduction, 0), expires: new Date(0) };
 }
 
 /**

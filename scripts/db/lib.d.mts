@@ -9,6 +9,7 @@ export declare const AUTH_URL: string;
 export declare const DB_NAME: string;
 export declare function dbName(): string;
 export declare function ensureLocalEnv(): boolean;
+export declare function demoPassword(): string;
 export declare function loadLocalEnv(): Record<string, string>;
 export interface LocalConnection {
   host: string;

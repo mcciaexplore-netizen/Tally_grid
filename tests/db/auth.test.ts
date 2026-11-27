@@ -59,8 +59,12 @@ function fakeJar() {
   const sets: { name: string; value: string; options: SessionCookieOptions }[] = [];
   const jar: CookieJar = {
     get: (n) => values.get(n),
-    set: (n, v, o) => (values.set(n, v), void sets.push({ name: n, value: v, options: o })),
-    delete: (n) => void values.delete(n),
+    set: (n, v, o) => {
+      if (o.maxAge === 0 && v === "")
+        values.delete(n); // like a browser: empty value + Max-Age=0 expires it
+      else values.set(n, v);
+      sets.push({ name: n, value: v, options: o });
+    },
   };
   return { jar, values, sets };
 }

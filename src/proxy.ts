@@ -4,6 +4,7 @@ import {
   REFRESH_COOKIE_MAX_AGE_SECONDS,
   accessMaxAge,
   cookieNames,
+  expiredCookieOptions,
   sessionCookieOptions,
   shouldRefresh,
 } from "@/lib/auth/cookies";
@@ -70,8 +71,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     );
   }
   if (dropCookies) {
-    response.cookies.delete(names.access);
-    response.cookies.delete(names.refresh);
+    // Same attributes as when they were set (a bare delete is ignored for `__Host-` cookies); see clearTokens().
+    response.cookies.set(names.access, "", expiredCookieOptions(isProduction));
+    response.cookies.set(names.refresh, "", expiredCookieOptions(isProduction));
   }
   return response;
 }

@@ -85,8 +85,16 @@ describe("proxy: session refresh (D-034)", () => {
     refreshTokens.mockResolvedValue(null);
     const res = await proxy(request(`kg_at=${jwt(NOW - 100)}; kg_rt=REVOKED`));
     const set = res.headers.getSetCookie();
-    expect(set.some((c) => /^kg_at=;/.test(c) && /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(c))).toBe(true);
-    expect(set.some((c) => /^kg_rt=;/.test(c) && /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(c))).toBe(true);
+    // Expired with the FULL attribute set: a bare delete is ignored by browsers for __Host- cookies.
+    for (const name of ["kg_at", "kg_rt"]) {
+      const cleared = set.find((c) => c.startsWith(`${name}=;`));
+      expect(cleared, name).toBeDefined();
+      expect(cleared).toMatch(/Max-Age=0/);
+      expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/); // survives Next.js re-serialising the proxy cookies on a redirect
+      expect(cleared).toMatch(/HttpOnly/i);
+      expect(cleared).toMatch(/SameSite=lax/i);
+      expect(cleared).toMatch(/Path=\//);
+    }
     const forwarded = res.headers.get("x-middleware-request-cookie") ?? "";
     expect(forwarded).not.toContain("REVOKED");
   });

@@ -33,9 +33,12 @@ One job on `ubuntu-24.04` (a case-sensitive Linux filesystem — it catches the 
 6. `format:check`, `lint` (zero warnings + project guardrails), `typecheck`, `test` (unit, structural, lint-guardrail tests)
 7. `db:up` + `db:setup` (Postgres + Auth in Docker, roles, migrations from empty), `test:db` (real PostgreSQL and the real Auth service), `db:drift`
 8. `build` and `scan:bundle`
-9. on failure: the last 200 log lines of the database stack
+9. `playwright install --with-deps chromium` (a browser download from the Playwright CDN) and `pnpm run e2e` — a real browser against the production build, the real Auth service and PostgreSQL (traces are kept only on the runner; no artifact-upload action is used, to keep third-party actions at zero)
+10. on failure: the last 200 log lines of the database stack
 
 Safety properties (each asserted by `tests/structure/ci.test.ts`): read-only token, no secrets used, no `pull_request_target`/`workflow_run`, only two first-party actions each pinned to a full commit SHA, no unpinned installers, every step of `pnpm verify` present in the workflow.
+
+**Build is hermetic:** the build step runs before the database stack exists (no `DATABASE_URL`, no `.env.local`); a structural test pins that order, because a build that needs runtime secrets would fail on any host without them.
 
 **Known risks of the first run:** Docker Hub anonymous pull limits on shared runner IPs (if the image pull fails, retry later; a mirror or cached images is a future fix); the allowance of Actions minutes (one run is estimated at 10–15 minutes — unmeasured); Prisma's schema-engine and the Compose stack on `ubuntu-24.04` are exercised only by the first real run.
 
@@ -66,7 +69,7 @@ pnpm hooks:install            # one time: points git at .githooks/
 
 Run on 2026-11-27 (results in the `prompts.md` log, Q6): the structural tests, the hygiene tool against the real repository, a **Linux container** (`node:24-bookworm`, fresh copy of the working tree, no Windows files): frozen install, hygiene, format, lint, typecheck, unit tests, Prisma's schema engine, dependency audit, production build, bundle scan.
 
-**Not run:** the workflow on GitHub; the database tests on Linux (they need the Docker stack, which cannot run inside that container — the GitHub runner provides Docker); Dependabot; anything requiring a remote.
+**Not run:** the workflow on GitHub; the E2E suite on Linux (it ran locally in Edge); the database tests on Linux (they need the Docker stack, which cannot run inside that container — the GitHub runner provides Docker); Dependabot; anything requiring a remote.
 
 ## 7. After the owner creates the repository (checklist)
 

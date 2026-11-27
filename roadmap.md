@@ -43,7 +43,7 @@ A phase starts only when (1) its feature spec ([docs/templates/feature-spec.md](
 ## Phase 0 — Assessment & documentation · S — **done**, revised during 0B planning
 Exit met: repository assessed, eight documents written, decisions logged.
 
-## Phase 0B — Engineering foundation + walking skeleton · M/L — **Steps A and B complete (commits `0d5171f`, `e14d538`); Step C and later not started; delegated execution (D-026)** — *needs: owner approval of the decisions each step depends on ([docs/decision-audit.md](docs/decision-audit.md)); local tooling only; existing Supabase Pro and Vercel Free, no additional spending, no deployment (D-018)*
+## Phase 0B — Engineering foundation + walking skeleton · M/L — **COMPLETE 2026-11-27 (queue items Q0–Q7, delegated execution D-026; see the prompts.md log). Not yet run in real CI (no remote).** — *local tooling only; existing Supabase Pro and Vercel Free, no additional spending, no deployment (D-018)*
 Steps A–F and the walking skeleton are specified in [docs/phase-0b-plan.md](docs/phase-0b-plan.md): source control · Next.js scaffold · PostgreSQL/Prisma foundation · Money module · security foundation · CI/quality checks · skeleton (real sign-in → my companies → select → membership verified server-side → read protected company record → cross-company access test).
 Needs from owner: Q-015/Q-016 only when the GitHub remote is created (Step A prepares the plan; CI workflows are authored and locally validated first).
 Exit: every acceptance criterion of the plan met with evidence; skeleton E2E and isolation tests pass against real Postgres + real Supabase Auth locally; INV-06 and INV-10 have named passing tests.

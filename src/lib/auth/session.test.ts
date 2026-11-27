@@ -25,10 +25,11 @@ function fakeJar(initial: Record<string, string> = {}) {
   const jar: CookieJar = {
     get: (n) => values.get(n),
     set: (n, v, o) => {
-      values.set(n, v);
+      // like a browser: an empty value with Max-Age=0 expires the cookie
+      if (o.maxAge === 0 && v === "") values.delete(n);
+      else values.set(n, v);
       sets.push({ name: n, value: v, options: o });
     },
-    delete: (n) => void values.delete(n),
   };
   return { jar, values, sets };
 }
@@ -276,9 +277,26 @@ describe("token cookie helpers", () => {
     expect(sets.every((s) => s.options.secure)).toBe(true);
   });
 
-  it("clearTokens removes both", () => {
+  it("clearTokens expires both cookies", () => {
     const { jar, values } = fakeJar({ kg_at: "a", kg_rt: "r" });
     clearTokens(jar, false);
     expect(values.size).toBe(0);
+  });
+
+  it("clearTokens re-sets the cookies with the FULL attribute set, Secure in production (a bare delete is ignored for __Host- cookies)", () => {
+    const { jar, sets } = fakeJar({ "__Host-kg_at": "a", "__Host-kg_rt": "r" });
+    clearTokens(jar, true);
+    expect(sets.map((s) => s.name)).toEqual(["__Host-kg_at", "__Host-kg_rt"]);
+    for (const s of sets) {
+      expect(s.value).toBe("");
+      expect(s.options).toEqual({
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+        expires: new Date(0),
+      });
+    }
   });
 });

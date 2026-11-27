@@ -1,6 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
+import { signOutAction } from "@/app/logout/actions";
+import { Button } from "@/components/ui/button";
+import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,6 +23,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Render per request: Next.js can only stamp the per-request CSP nonce (src/proxy.ts) on dynamically
   // rendered pages, and accounting data must never be statically cached across users anyway.
   await connection();
+  const user = await getVerifiedUser();
   return (
     <html lang="en" className="font-sans">
       <body className="flex min-h-dvh flex-col">
@@ -31,8 +36,21 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </a>
         <header className="border-b">
           <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-3 sm:px-6">
-            <span className="text-base font-semibold tracking-tight">Khata Grid</span>
-            <span className="text-muted-foreground text-xs">Engineering foundation</span>
+            <Link href="/" className="text-base font-semibold tracking-tight">
+              Khata Grid
+            </Link>
+            {user ? (
+              <div className="flex items-center gap-3">
+                <span className="text-muted-foreground max-w-48 truncate text-xs" data-testid="signed-in-as">
+                  {user.email ?? "Signed in"}
+                </span>
+                <form action={signOutAction}>
+                  <Button type="submit" variant="outline" size="sm">
+                    Sign out
+                  </Button>
+                </form>
+              </div>
+            ) : null}
           </div>
         </header>
         <main
@@ -44,7 +62,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </main>
         <footer className="text-muted-foreground border-t">
           <div className="mx-auto w-full max-w-5xl px-4 py-4 text-xs sm:px-6">
-            Pre-production. No accounting features are available yet.
+            Pre-production. Sign-in, companies and members only; accounting features are not available yet.
           </div>
         </footer>
       </body>

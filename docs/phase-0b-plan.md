@@ -1,6 +1,6 @@
 # Phase 0B — Documentation Review Log and Engineering Foundation Plan
 
-> Status (updated 2026-11-26): the owner accepted this document **as the plan**; this did **not** approve the individual decisions it lists (status per decision: [decision-audit.md](decision-audit.md)). **Steps A and B (queue items Q0, Q1) are complete; Step C and later have NOT started and wait for the owner's explicit approval; there is a mandatory stop after every implementation step (D-025).** Infrastructure constraints: private GitHub repo on the Free plan; existing Supabase Pro and Vercel Free, no additional spending, no hosted resource touched, no deployment.
+> Status (updated 2026-11-27): **Steps A–F and the walking skeleton are implemented (queue items Q0–Q7; completion records in `prompts.md`).** The owner accepted this document as the plan on 2026-11-26; decisions taken while executing it are in `docs/decisions.md` (D-026…D-037, `Accepted (delegated)` where not owner-approved). Original text below is the plan as written.
 > Governing standard: [DEVELOPMENT_STANDARD.md](DEVELOPMENT_STANDARD.md) (mandatory, D-019). This plan is the feature spec for Phase 0B (standard §1) and embeds its Definition of Done (§5, below).
 > Related: [decisions.md](decisions.md) (D-xxx / Q-xxx) · [../roadmap.md](../roadmap.md) · [../architecture.md](../architecture.md) · [../db.md](../db.md) · [../tech.md](../tech.md)
 

@@ -109,13 +109,20 @@ describe("withUser() context: a user sees only their own memberships and compani
 describe("withTenant() context: roles are scoped to the selected company and a verified membership", () => {
   it("member A with company X selected sees the system role and company X's roles", async () => {
     await inRolledBackTx("runtime", { userId: f.userA, companyId: f.companyX }, async (c) => {
-      expect((await ids(c, "SELECT id FROM app.roles")).sort()).toEqual([f.systemRole, f.roleX].sort());
+      // (the shared database may also hold the demo seed's system roles: look only at this fixture's roles)
+      const mine = (await ids(c, "SELECT id FROM app.roles")).filter((id) =>
+        [f.systemRole, f.roleX, f.roleY].includes(id),
+      );
+      expect(mine.sort()).toEqual([f.systemRole, f.roleX].sort());
     });
   });
 
   it("an INVITED user (not active) selecting company X sees system roles only", async () => {
     await inRolledBackTx("runtime", { userId: f.userB, companyId: f.companyX }, async (c) => {
-      expect(await ids(c, "SELECT id FROM app.roles")).toEqual([f.systemRole]);
+      const mine = (await ids(c, "SELECT id FROM app.roles")).filter((id) =>
+        [f.systemRole, f.roleX, f.roleY].includes(id),
+      );
+      expect(mine).toEqual([f.systemRole]);
     });
   });
 
@@ -133,6 +140,117 @@ describe("withTenant() context: roles are scoped to the selected company and a v
     expect(await isMember(f.userA, f.companyY)).toBe(false);
     expect(await isMember(f.userA, f.companyZ)).toBe(false);
     expect(await isMember(f.userA, uuid())).toBe(false);
+  });
+});
+
+describe("member list (D-023): an ACTIVE member sees the company's memberships and the users behind them, and nobody else's", () => {
+  const memberUserIds = async (c: pg.Client) => (await ids(c, "SELECT id FROM app.users")).sort();
+  const membershipRows = async (c: pg.Client) =>
+    (await c.query("SELECT user_id::text AS u, company_id::text AS c, status FROM app.memberships ORDER BY status, u"))
+      .rows as {
+      u: string;
+      c: string;
+      status: string;
+    }[];
+
+  it("active member A in company X: both membership rows of X (active and invited) and both users, nothing else", async () => {
+    await inRolledBackTx("runtime", { userId: f.userA, companyId: f.companyX }, async (c) => {
+      const rows = await membershipRows(c);
+      expect(rows.every((r) => r.c === f.companyX)).toBe(true);
+      expect(rows.map((r) => `${r.u}:${r.status}`).sort()).toEqual([`${f.userA}:active`, `${f.userB}:invited`].sort());
+      expect(await memberUserIds(c)).toEqual([f.userA, f.userB].sort());
+    });
+  });
+
+  it("an INVITED user (not active) with company X selected sees only their own membership and only themselves", async () => {
+    await inRolledBackTx("runtime", { userId: f.userB, companyId: f.companyX }, async (c) => {
+      const rows = await membershipRows(c);
+      expect(rows.map((r) => r.u)).not.toContain(f.userA);
+      expect(rows.filter((r) => r.c === f.companyX).map((r) => r.u)).toEqual([f.userB]);
+      expect(await memberUserIds(c)).toEqual([f.userB]);
+    });
+  });
+
+  it("a SUSPENDED user sees only their own row, never the company's member list", async () => {
+    await inRolledBackTx("runtime", { userId: f.userC, companyId: f.companyS }, async (c) => {
+      expect((await membershipRows(c)).map((r) => r.u)).toEqual([f.userC]);
+      expect(await memberUserIds(c)).toEqual([f.userC]);
+    });
+  });
+
+  it("selecting a company you are NOT a member of reveals nothing about it (hint, not proof)", async () => {
+    await inRolledBackTx("runtime", { userId: f.userA, companyId: f.companyY }, async (c) => {
+      expect((await membershipRows(c)).map((r) => r.c)).toEqual([f.companyX]); // only A's own row
+      expect(await memberUserIds(c)).toEqual([f.userA]);
+    });
+    await inRolledBackTx("runtime", { userId: f.userA, companyId: f.companyZ }, async (c) => {
+      expect(await memberUserIds(c)).toEqual([f.userA]);
+    });
+  });
+
+  it("a company context WITHOUT a user context shows nothing", async () => {
+    await inRolledBackTx("runtime", { companyId: f.companyX }, async (c) => {
+      expect(await membershipRows(c)).toEqual([]);
+      expect(await memberUserIds(c)).toEqual([]);
+    });
+  });
+
+  it("another company's members stay invisible even by explicit id, in either direction", async () => {
+    await inRolledBackTx("runtime", { userId: f.userB, companyId: f.companyY }, async (c) => {
+      expect(await ids(c, `SELECT id FROM app.users WHERE id = '${f.userA}'`)).toEqual([]);
+      expect(await ids(c, `SELECT id FROM app.users WHERE id = '${f.userC}'`)).toEqual([]);
+      expect((await membershipRows(c)).filter((r) => r.c === f.companyS)).toEqual([]);
+    });
+  });
+
+  it("user rows expose no more than the member list needs, and no write is possible through the new policies", async () => {
+    await inRolledBackTx("runtime", { userId: f.userA, companyId: f.companyX }, async (c) => {
+      expect(await tryStatement(c, "UPDATE app.users SET full_name = 'x' WHERE id = $1", [f.userB])).toBe("OK"); // privilege yes, row invisible to UPDATE policy
+      const changed = await c.query("SELECT full_name FROM app.users WHERE id = $1", [f.userB]);
+      expect(changed.rows[0].full_name).toBe("User B"); // the UPDATE matched 0 rows: the new SELECT policy gives no write access
+      expect(await tryStatement(c, "DELETE FROM app.users")).toBe("42501");
+      expect(await tryStatement(c, "UPDATE app.memberships SET status = 'active'")).toBe("42501");
+    });
+  });
+});
+
+describe("app.is_member is a hardened SECURITY DEFINER function (SD-04)", () => {
+  it("it is not fooled by a hostile search_path: shadowing tables and schemas changes nothing", async () => {
+    await inRolledBackTx("runtime", { userId: f.userB }, async (c) => {
+      const real = (await c.query("SELECT app.is_member($1) AS m", [f.companyY])).rows[0].m;
+      expect(real).toBe(true);
+      await c.query("CREATE TEMP TABLE memberships (company_id uuid, user_id uuid, status text)");
+      await c.query("SET LOCAL search_path = pg_temp, public");
+      const shadowed = (await c.query("SELECT app.is_member($1) AS m", [f.companyX])).rows[0].m;
+      expect(shadowed).toBe(false); // B is only INVITED to X; an empty temp table cannot change that
+      const stillTrue = (await c.query("SELECT app.is_member($1) AS m", [f.companyY])).rows[0].m;
+      expect(stillTrue).toBe(true); // and the real membership is still found despite the shadow table
+    });
+  });
+
+  it("it reveals one boolean: it cannot be used to read memberships directly", async () => {
+    await inRolledBackTx("runtime", { userId: f.userA }, async (c) => {
+      expect(await tryStatement(c, "SELECT * FROM app.is_member($1)", [f.companyX])).toBe("OK");
+      const rows = await c.query("SELECT * FROM app.is_member($1)", [f.companyX]);
+      expect(rows.fields.map((fld) => fld.name)).toEqual(["is_member"]);
+      expect(rows.rows).toEqual([{ is_member: true }]);
+    });
+  });
+
+  it("with no user context it is false for every company (never raises, never matches NULL)", async () => {
+    await inRolledBackTx("runtime", {}, async (c) => {
+      for (const company of [f.companyX, f.companyY, f.companyZ, uuid()]) {
+        expect((await c.query("SELECT app.is_member($1) AS m", [company])).rows[0].m).toBe(false);
+      }
+      expect((await c.query("SELECT app.is_member(NULL) AS m")).rows[0].m).toBe(false);
+    });
+  });
+
+  it("an application role other than app_runtime cannot call it (EXECUTE is not public)", async () => {
+    await inRolledBackTx("admin", {}, async (c) => {
+      await c.query("SET LOCAL ROLE anon");
+      expect(await tryStatement(c, "SELECT app.is_member($1)", [f.companyX])).toBe("42501");
+    });
   });
 });
 

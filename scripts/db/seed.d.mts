@@ -1,0 +1,5 @@
+export declare const DEMO_COMPANIES: { key: string; id: string; name: string; legalName: string }[];
+export declare const DEMO_USERS: { key: string; email: string; fullName: string }[];
+export declare const SYSTEM_ROLES: string[];
+export declare const DEMO_MEMBERSHIPS: [string, string, string, string][];
+export declare function seedDemo(): Promise<{ users: Record<string, string>; companies: Record<string, string> }>;

@@ -96,6 +96,7 @@ describe("workflow covers the whole local gate", () => {
       "test:db",
       "build",
       "scan:bundle",
+      "e2e",
     ]);
   });
 
@@ -117,6 +118,15 @@ describe("workflow covers the whole local gate", () => {
     );
     expect(order.every((i) => i > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("builds BEFORE the database stack exists, so the build is proven to need no runtime secrets", () => {
+    const build = uncommented.indexOf("pnpm run build");
+    const dbUp = uncommented.indexOf("pnpm run db:up");
+    const e2e = uncommented.indexOf("pnpm run e2e");
+    expect(build).toBeGreaterThan(-1);
+    expect(build).toBeLessThan(dbUp);
+    expect(e2e).toBeGreaterThan(dbUp); // the E2E step reuses that build, after the stack is up
   });
 
   it("runs on Linux (case-sensitive filesystem) with a pinned runner image, and has a timeout", () => {

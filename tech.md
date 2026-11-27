@@ -86,6 +86,7 @@ All exact versions in `package.json`; lockfile committed. "Published" is the reg
 | @prisma/adapter-pg | 7.10.1 | 2026-10-15 | Prisma 7 driver adapter (runtime) |
 | pg | 8.23.1 | 2026-09-30 | PostgreSQL driver (runtime); also used by DB scripts/tests |
 | @supabase/auth-js | 2.119.2 | 2026-11-19 | Auth client used DIRECTLY (not supabase-js/ssr), server-side only (D-034) |
+| @playwright/test | 1.65.1 | 2026-11-13 | end-to-end tests (dev); browsers are NOT installed by pnpm: installed Edge locally, `playwright install chromium` in CI |
 | @types/pg | 8.23.1 | 2026-08-17 | types (dev) |
 | effect (override) | 3.22.1 | 2026-07-30 | forced over `@prisma/config`'s 3.20.0 to clear GHSA-7589-6fvf-x4pw (D-033) |
 | supabase/postgres (image) | 17.12.0.000 | 2026-11-13 | local Postgres, pinned by digest in `infra/local/compose.yaml` (D-030) |

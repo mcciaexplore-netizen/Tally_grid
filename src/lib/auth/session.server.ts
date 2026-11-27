@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   accessMaxAge,
   cookieNames,
+  expiredCookieOptions,
   REFRESH_COOKIE_MAX_AGE_SECONDS,
   sessionCookieOptions,
   type SessionCookieOptions,
@@ -46,7 +47,6 @@ export interface AuthPort {
 export interface CookieJar {
   get(name: string): string | undefined;
   set(name: string, value: string, options: SessionCookieOptions): void;
-  delete(name: string): void;
 }
 
 export interface SessionDeps {
@@ -115,8 +115,11 @@ export function writeTokens(jar: CookieJar, isProduction: boolean, tokens: Token
 
 export function clearTokens(jar: CookieJar, isProduction: boolean): void {
   const names = cookieNames(isProduction);
-  jar.delete(names.access);
-  jar.delete(names.refresh);
+  // Expire the cookies by re-setting them with the SAME attributes: a `__Host-` cookie can only be written with
+  // `Secure; Path=/`, so a bare delete (a Set-Cookie without them) is silently ignored by the browser and the
+  // cookie would survive sign-out. An empty value with Max-Age=0 and the full attribute set is accepted.
+  jar.set(names.access, "", expiredCookieOptions(isProduction));
+  jar.set(names.refresh, "", expiredCookieOptions(isProduction));
 }
 
 const credentialsSchema = z.object({

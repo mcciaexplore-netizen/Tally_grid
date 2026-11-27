@@ -53,12 +53,15 @@ describe("row-level security is enabled and forced on every application table", 
     });
   });
 
-  it("no table is readable by an unauthenticated context even for the owner: policies exist only TO app_runtime", async () => {
+  it("every policy is TO app_runtime, except the one narrow policy for the definer role (so the owner and everyone else get no access)", async () => {
     const { rows } = await admin.query<{ tablename: string; policyname: string; roles: string[] }>(
       "SELECT tablename, policyname, roles::text[] AS roles FROM pg_policies WHERE schemaname = 'app' ORDER BY 1, 2",
     );
-    expect(rows.length).toBe(6);
-    for (const r of rows) expect(r.roles, `${r.tablename}.${r.policyname}`).toEqual(["app_runtime"]);
+    expect(rows.length).toBe(9);
+    for (const r of rows) {
+      const expected = r.policyname === "memberships_definer_read" ? ["app_definer"] : ["app_runtime"];
+      expect(r.roles, `${r.tablename}.${r.policyname}`).toEqual(expected);
+    }
   });
 
   it("policies are SELECT-only for companies, memberships and roles (writes only via reviewed functions later)", async () => {
@@ -74,9 +77,12 @@ describe("row-level security is enabled and forced on every application table", 
     );
     expect(rows.map((r) => r.p)).toEqual([
       "companies.companies_select_member:SELECT",
+      "memberships.memberships_definer_read:SELECT",
+      "memberships.memberships_select_company:SELECT",
       "memberships.memberships_select_own:SELECT",
       "roles.roles_select_scoped:SELECT",
       "users.users_insert_self:INSERT",
+      "users.users_select_company_members:SELECT",
       "users.users_select_self:SELECT",
       "users.users_update_self:UPDATE",
     ]);
