@@ -2,7 +2,7 @@
 
 A modern, multi-company **accounting and inventory SaaS** inspired by Tally's workflows — India-first (INR, GST, April–March financial year), double-entry at the core, with a beginner-friendly guided interface and Tally-style depth.
 
-> **Status: Phase 0B — Steps A and B complete (baseline `0d5171f`, Next.js scaffold `e14d538`); the app is an application shell only (no database, authentication or accounting). Steps C onward have not started. Mandatory stop after every implementation step (D-025); the execution queue is `prompts.md`.** Approved decisions: D-001 (modular monolith), D-006 (server-side verified identity/tenant, with the owner's amendment), D-007 (exact decimals, principle only — scales/rounding open), D-008 (reversal + replacement corrections), D-013 (Node 24, pnpm, exact pins), D-017 (company = tenant; users in many companies), D-018 (existing Supabase Pro and Vercel Free; no additional spending), D-019 (mandatory development standard), D-021 (private GitHub Free repo), D-025. **All other decisions are proposed and unapproved** — see [docs/decision-audit.md](docs/decision-audit.md) and [docs/decisions.md](docs/decisions.md).
+> **Status: Phase 0B in progress (execution delegated to the assistant, D-026).** Done: repository, Next.js shell, pinned toolchain, lint guardrails (corrected under D-028). In progress: the `Money` module (D-027: INR, 2 decimal places, BigInt minor units). Not started: database, authentication, accounting features. Nothing has been pushed or deployed. The live task list and evidence log are in `prompts.md`; decisions are in [docs/decisions.md](docs/decisions.md) (audit: [docs/decision-audit.md](docs/decision-audit.md)).
 
 ## Key properties
 - Full double-entry accounting; every posted voucher balances; exact decimal arithmetic (no floats).
@@ -63,11 +63,12 @@ tools/eslint-plugin-khata/  local lint rules (money, tenant-id input, server-onl
 docs/                    decisions, standard, plans, security review, runbooks
 ```
 
-**Guardrails enforced by `pnpm lint`** (each verified by `tests/lint/guardrails.test.ts`; they catch common mistakes and are not proofs of correctness):
-- no floating-point money — naming heuristic (D-007; the `Money` module in a later step is the real protection);
-- no tenant id in business input schemas unless explicitly reviewed — a legitimate company selector is allowed (D-006 as amended);
-- `server-only` required for repositories/services/DB/server-env files, and `"use client"` files may not import them;
-- module boundaries (D-001) and no `$queryRawUnsafe` / `$executeRawUnsafe`.
+**Guardrails enforced by `pnpm lint`** (verified by `tests/lint/*.test.ts`, including a permanent suite of realistic bypass attempts; they are guardrails, **not proofs**: a determined or careless author can still get around a name-based check, and the known gaps are listed in the tests as expected failures):
+- no floating-point money — name-based (D-007; the `Money` type is the real protection);
+- no unreviewed tenant id in browser-supplied input: Zod schemas and request reads such as `formData.get("companyId")` need a `tenant-input-reviewed: TIR-nnn <reason>` tag registered in `docs/tenant-input-reviews.md` — a legitimate company selector is allowed (D-006 as amended, D-028);
+- `server-only` required for repositories/services/DB files **and** for any file that reads `process.env` or imports database/server packages; `"use client"` files may not import them;
+- module boundaries (D-001), including relative-path and dynamic-import escapes, and no `$queryRawUnsafe` / `$executeRawUnsafe`;
+- the guardrails also cover JS files and a stray root `app/`/`pages/` folder, and `tests/structure/layout.test.ts` fails if such a folder exists.
 
 **Dependency policy:** every dependency is an exact version; `pnpm-lock.yaml` is committed; pnpm refuses package versions published less than 7 days ago (`minimumReleaseAge`); dependency install scripts do not run (allow-list is empty and reviewed in `pnpm-workspace.yaml`). Add a dependency with `pnpm add <name>@<exact version>`, check its publish date and licence, and run `pnpm audit` and `pnpm verify`.
 

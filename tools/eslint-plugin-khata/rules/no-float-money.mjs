@@ -1,5 +1,5 @@
 /**
- * khata/no-float-money  (decision D-007, approved principle)
+ * khata/no-float-money  (decision D-007 principle; strengthened by D-028)
  *
  * "Use exact decimal arithmetic for monetary values; never use JavaScript binary floating-point
  * `number` for money calculations or persistence."
@@ -10,13 +10,18 @@
  * the real type of a value without type information.
  *
  * WHAT THIS RULE IS NOT: proof that no float touches money. A money value held in a neutrally
- * named variable (`const v = ...`) is invisible to it. The real protection arrives with the
- * `Money` module (queue item Q2/Step D: branded types, decimal strings, compile-time errors) and
- * with database `NUMERIC` columns. Treat a clean lint run as "no obvious violations", nothing more.
+ * named variable (`const v = ...`) is invisible to it. The real protection is the `Money`
+ * type (src/lib/money: BigInt minor units, strings only, no number coercion) and database
+ * `NUMERIC` columns. A clean lint run means "no obvious violations", nothing more.
  *
- * Flagged, when the NAME looks monetary:
+ * A computation is judged by BOTH its operands AND the name it is assigned/returned to:
+ *   const gst = base * 0.18;            -> flagged (target `gst` looks monetary)
+ *   const calcTax = (a, b) => a * b;    -> flagged (function name `calcTax`)
+ *   Number(formData.get("amount"))      -> flagged (string literal given to a getter is the name)
+ *
+ * Flagged, when a NAME looks monetary:
  *   - parseFloat / parseInt / Number(...) / unary + or - applied to it, or producing it
- *   - arithmetic operators (+ - * / % **, compound assignment, ++/--) on it
+ *   - arithmetic operators (+ - * / % **, compound assignment, ++/--) on it, or producing it
  *     (a string-literal operand means string concatenation and is allowed)
  *   - .toFixed / .toPrecision / .toExponential and Math.round|floor|ceil|trunc|abs|min|max|... on it
  *   - a numeric literal assigned to it (use a decimal STRING such as "10.50")
@@ -25,8 +30,8 @@
  * Escape hatch (must carry a reason; unused directives are errors):
  *   // eslint-disable-next-line khata/no-float-money -- <why this is not money>
  *
- * Not covered yet (not approved): quantities and rates. Rounding/percentage rules are deliberately
- * absent (open decisions Q-006a/b).
+ * Not covered (not approved): quantities and rates. Rounding/percentage rules are deliberately
+ * absent (open decision Q-006b).
  */
 
 /** Words that make an identifier look monetary. Matched on camelCase / snake_case word parts. */
@@ -58,6 +63,8 @@ const MONEY_WORDS = new Set([
   "payable",
   "receivable",
   "outstanding",
+  "gross",
+  "net",
 ]);
 
 /** Words that mean the identifier is NOT money even if it contains a money word (totalPages, itemCount ...). */
@@ -89,6 +96,15 @@ const FLOAT_METHODS = new Set(["toFixed", "toPrecision", "toExponential"]);
 const MATH_METHODS = new Set(["round", "floor", "ceil", "trunc", "abs", "min", "max", "sign", "pow", "sqrt", "fround"]);
 const ARITHMETIC_OPERATORS = new Set(["+", "-", "*", "/", "%", "**"]);
 const COMPOUND_OPERATORS = new Set(["+=", "-=", "*=", "/=", "%=", "**="]);
+/** Methods that read a named field from a request-like object: `formData.get("amount")`. */
+const GETTER_METHODS = new Set(["get", "getAll", "getItem", "header", "param", "query"]);
+const WRAPPERS = new Set([
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "ChainExpression",
+  "TSTypeAssertion",
+]);
 
 /** @param {string} name */
 export function isMoneyName(name) {
@@ -122,8 +138,22 @@ function nameOf(node) {
     case "TSSatisfiesExpression":
     case "TSTypeAssertion":
       return nameOf(node.expression);
-    case "CallExpression":
-      return nameOf(node.callee);
+    case "CallExpression": {
+      const callee = node.callee;
+      // formData.get("amount") / searchParams.get("total"): the string literal IS the field name.
+      if (
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.property.type === "Identifier" &&
+        GETTER_METHODS.has(callee.property.name)
+      ) {
+        const first = node.arguments[0];
+        if (first && first.type === "Literal" && typeof first.value === "string") return first.value;
+      }
+      return nameOf(callee);
+    }
+    case "AwaitExpression":
+      return nameOf(node.argument);
     case "TSPropertySignature":
     case "PropertyDefinition":
     case "Property":
@@ -141,28 +171,76 @@ const isMoney = (node) => {
 const isStringish = (node) =>
   node.type === "TemplateLiteral" || (node.type === "Literal" && typeof node.value === "string");
 
-/** Name that a literal/expression is being assigned to, or null. */
-function assignmentTargetName(node) {
+/** Is this call a numeric coercer/rounder (Number, parseFloat, parseInt, Number.parseFloat, Math.x)? */
+function isNumericCoercer(call) {
+  const c = call.callee;
+  if (c.type === "Identifier") return ["Number", "parseFloat", "parseInt"].includes(c.name);
+  if (
+    c.type === "MemberExpression" &&
+    !c.computed &&
+    c.object.type === "Identifier" &&
+    c.property.type === "Identifier"
+  ) {
+    if (c.object.name === "Number") return ["parseFloat", "parseInt"].includes(c.property.name);
+    if (c.object.name === "Math") return MATH_METHODS.has(c.property.name);
+  }
+  return false;
+}
+
+/** Name of the function that encloses `node` (declaration, arrow assigned to a variable, method ...). */
+function functionName(fn) {
+  if (fn.id) return fn.id.name;
+  const p = fn.parent;
+  if (!p) return null;
+  if (p.type === "VariableDeclarator") return nameOf(p.id);
+  if (p.type === "Property" || p.type === "MethodDefinition" || p.type === "PropertyDefinition") return nameOf(p.key);
+  if (p.type === "AssignmentExpression") return nameOf(p.left);
+  return null;
+}
+
+/**
+ * Name that the RESULT of `node` flows into: climbs through wrappers, arithmetic, numeric coercers
+ * and conditionals up to a variable / property / assignment / return, and returns that name.
+ */
+function resultTargetName(node) {
   let cur = node;
-  while (cur.parent && cur.parent.type === "UnaryExpression" && cur.parent.operator === "-") cur = cur.parent;
+  for (;;) {
+    const p = cur.parent;
+    if (!p) return null;
+    const passthrough =
+      WRAPPERS.has(p.type) ||
+      p.type === "UnaryExpression" ||
+      p.type === "LogicalExpression" ||
+      (p.type === "BinaryExpression" && ARITHMETIC_OPERATORS.has(p.operator)) ||
+      (p.type === "ConditionalExpression" && (p.consequent === cur || p.alternate === cur)) ||
+      (p.type === "CallExpression" && p.arguments.includes(cur) && isNumericCoercer(p));
+    if (!passthrough) break;
+    cur = p;
+  }
   const p = cur.parent;
   if (!p) return null;
   switch (p.type) {
     case "VariableDeclarator":
       return p.init === cur ? nameOf(p.id) : null;
     case "Property":
-      return p.value === cur ? nameOf(p.key) : null;
     case "PropertyDefinition":
       return p.value === cur ? nameOf(p.key) : null;
     case "AssignmentExpression":
     case "AssignmentPattern":
       return p.right === cur ? nameOf(p.left) : null;
+    case "ReturnStatement": {
+      let f = p.parent;
+      while (f && !/Function/.test(f.type)) f = f.parent;
+      return f ? functionName(f) : null;
+    }
+    case "ArrowFunctionExpression":
+      return p.body === cur ? functionName(p) : null;
     default:
       return null;
   }
 }
 
-/** Is `node` (a call like z.number() / z.coerce.number()) the Zod type of a money-named object property? */
+/** Is `callNode` (z.number() / z.coerce.number()) the Zod type of a money-named object property? */
 function zodNumberPropertyName(callNode) {
   const callee = callNode.callee;
   if (callee.type !== "MemberExpression" || callee.computed || callee.property.name !== "number") return null;
@@ -195,15 +273,15 @@ const rule = {
     schema: [],
     messages: {
       floatParse:
-        "Monetary value `{{name}}` must not be parsed with {{fn}}. Keep money as a decimal string and use the Money module (exact decimals).",
-      floatCoercion: "Monetary value `{{name}}` must not be coerced to a JavaScript number. Use the Money module.",
+        "Monetary value `{{name}}` must not be parsed with {{fn}}. Keep money as a decimal string and use the Money type (src/lib/money).",
+      floatCoercion: "Monetary value `{{name}}` must not be coerced to a JavaScript number. Use the Money type.",
       floatArithmetic:
-        "Arithmetic operator `{{op}}` on monetary value `{{name}}` uses binary floating point. Use the Money module (exact decimals).",
-      floatMethod: "`{{method}}` on monetary value `{{name}}` is floating-point behaviour. Use the Money module.",
+        "Arithmetic operator `{{op}}` involving monetary value `{{name}}` uses binary floating point. Use the Money type (exact).",
+      floatMethod: "`{{method}}` on monetary value `{{name}}` is floating-point behaviour. Use the Money type.",
       numericLiteral:
         'Monetary value `{{name}}` is assigned a JavaScript number literal. Use a decimal string such as "10.50".',
       numberType:
-        "Monetary value `{{name}}` is typed as `number`. Use a decimal string / Money type; money must never be a binary float.",
+        "Monetary value `{{name}}` is typed as `number`. Use the Money type; money must never be a binary float.",
       zodNumber:
         "Monetary field `{{name}}` is declared with z.number(). Use a validated decimal STRING schema for money.",
     },
@@ -230,17 +308,15 @@ const rule = {
         }
         if (fn) {
           const arg = node.arguments[0];
-          const targetName = assignmentTargetName(node);
           const argName = arg ? nameOf(arg) : null;
+          const targetName = resultTargetName(node);
           const name =
             argName && isMoneyName(argName) ? argName : targetName && isMoneyName(targetName) ? targetName : null;
-          if (name) {
-            report(node, fn === "Number" ? "floatCoercion" : "floatParse", { name, fn });
-          }
+          if (name) report(node, fn === "Number" ? "floatCoercion" : "floatParse", { name, fn });
         }
 
-        // amount.toFixed(2) etc.
         if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier") {
+          // amount.toFixed(2) etc.
           if (FLOAT_METHODS.has(callee.property.name) && isMoney(callee.object)) {
             report(node, "floatMethod", { method: `.${callee.property.name}()`, name: nameOf(callee.object) });
           }
@@ -262,7 +338,6 @@ const rule = {
 
       UnaryExpression(node) {
         if ((node.operator === "+" || node.operator === "-") && isMoney(node.argument)) {
-          // `-5` style literals are handled by the literal check; this is `+amount` / `-amount`.
           report(node, "floatCoercion", { name: nameOf(node.argument) });
         }
       },
@@ -271,7 +346,13 @@ const rule = {
         if (!ARITHMETIC_OPERATORS.has(node.operator)) return;
         if (isStringish(node.left) || isStringish(node.right)) return; // string concatenation
         const side = [node.left, node.right].find(isMoney);
-        if (side) report(node, "floatArithmetic", { op: node.operator, name: nameOf(side) });
+        if (side) {
+          report(node, "floatArithmetic", { op: node.operator, name: nameOf(side) });
+          return;
+        }
+        // Neutral operands, but the result is assigned/returned to a money-named target.
+        const target = resultTargetName(node);
+        if (target && isMoneyName(target)) report(node, "floatArithmetic", { op: node.operator, name: target });
       },
 
       AssignmentExpression(node) {
@@ -287,7 +368,18 @@ const rule = {
 
       Literal(node) {
         if (typeof node.value !== "number") return;
-        const name = assignmentTargetName(node);
+        // Only a literal that is DIRECTLY assigned (optionally negated) is a literal violation;
+        // literals inside arithmetic are reported by the BinaryExpression handler.
+        let cur = node;
+        while (cur.parent && cur.parent.type === "UnaryExpression" && cur.parent.operator === "-") cur = cur.parent;
+        const p = cur.parent;
+        if (!p) return;
+        let name = null;
+        if (p.type === "VariableDeclarator" && p.init === cur) name = nameOf(p.id);
+        else if ((p.type === "Property" || p.type === "PropertyDefinition") && p.value === cur) name = nameOf(p.key);
+        else if ((p.type === "AssignmentExpression" || p.type === "AssignmentPattern") && p.right === cur) {
+          name = nameOf(p.left);
+        }
         if (name && isMoneyName(name)) report(node, "numericLiteral", { name });
       },
 

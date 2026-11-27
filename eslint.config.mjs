@@ -4,32 +4,35 @@
 //   1. Next.js + React + TypeScript recommended rules (eslint-config-next), Prettier-compatible.
 //   2. Khata Grid guardrails (local plugin, tools/eslint-plugin-khata):
 //        - D-007 (principle): no floating-point money
-//        - D-006 (amended):   no tenant ids in business input schemas unless explicitly reviewed
-//        - server-only boundary and module boundaries (D-001, modular monolith)
+//        - D-006 (amended):   no unreviewed tenant ids in browser-supplied input (D-028: repo-wide, registry)
+//        - server-only boundary (by filename AND by content) and module boundaries (D-001, relative paths too)
 //        - owner-required control: no unsafe raw-SQL APIs
-//   All guardrails are verified against THIS configuration by tests/lint/guardrails.test.ts.
+//   All guardrails are verified against THIS configuration by tests/lint/*.test.ts.
+//
+// Coverage note (D-028): guardrails apply to every source language under src/, and ALSO to a stray
+// root `app/` or `pages/` folder. tests/structure/layout.test.ts additionally fails if such a root
+// folder exists (Next.js prefers a root `app/` over `src/app`, which would silently bypass src/ rules).
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import prettier from "eslint-config-prettier/flat";
 import khata from "./tools/eslint-plugin-khata/index.mjs";
 
-const SRC = ["src/**/*.{ts,tsx}"];
+const EXT = "{ts,tsx,js,jsx,mjs,cjs}";
+const SRC = [`src/**/*.${EXT}`, `app/**/*.${EXT}`, `pages/**/*.${EXT}`];
+const TESTS = ["**/*.test.{ts,tsx,js,jsx,mjs,cjs}"];
 
-/** Files that carry business INPUT schemas (Zod). Company-selection schemas need an explicit review tag. */
-const SCHEMA_FILES = [
-  "src/modules/**/schema.ts",
-  "src/modules/**/*.schema.ts",
-  "src/modules/**/schemas/**/*.ts",
-  "src/lib/**/*.schema.ts",
-];
-
-/** Files that must never be bundled for the browser (convention from docs/architecture.md). */
+/** Files that must never be bundled for the browser, recognised BY NAME (content is checked separately). */
 const SERVER_ONLY_FILES = [
-  "src/**/*.server.{ts,tsx}",
-  "src/modules/**/repo.ts",
-  "src/modules/**/service.ts",
-  "src/lib/db/**/*.ts",
+  `src/**/*.server.${EXT}`,
+  `src/lib/db.${EXT}`,
+  `src/lib/db/**/*.${EXT}`,
+  `src/modules/**/repo.${EXT}`,
+  `src/modules/**/repository.${EXT}`,
+  `src/modules/**/service.${EXT}`,
+  `src/modules/**/repo/**/*.${EXT}`,
+  `src/modules/**/repositories/**/*.${EXT}`,
+  `src/modules/**/services/**/*.${EXT}`,
 ];
 
 const restrict = (patterns) => ["error", { patterns }];
@@ -51,6 +54,7 @@ export default defineConfig([
     rules: {
       "khata/no-float-money": "error",
       "khata/no-server-import-in-client": "error",
+      "khata/no-relative-boundary-escape": "error",
       // Owner-required control (execution queue, "Critical security model"): no unsafe raw SQL.
       // Individually reviewed exceptions need `// eslint-disable-next-line no-restricted-syntax -- <reason>`.
       "no-restricted-syntax": [
@@ -60,25 +64,45 @@ export default defineConfig([
           message:
             "Unsafe raw SQL APIs ($queryRawUnsafe / $executeRawUnsafe) are not allowed. Use parameterised queries; a reviewed, narrowly scoped exception needs a disable comment with a reason.",
         },
+        {
+          selector: "Literal[value=/^\\$(query|execute)RawUnsafe$/]",
+          message: "Unsafe raw SQL APIs are not allowed, including string-keyed access (db['$queryRawUnsafe']).",
+        },
+        {
+          // `import("@/modules/x/repo")` bypasses the static-import boundary rules.
+          selector: "ImportExpression[source.value=/^@\\/modules\\/[^/]+\\/./]",
+          message: "Dynamic imports must also use a module's public index (`@/modules/<name>`), never its internals.",
+        },
       ],
     },
   },
   {
-    files: SCHEMA_FILES,
+    // Tenant ids in browser-supplied input need an auditable review (docs/tenant-input-reviews.md).
+    files: SRC,
+    ignores: TESTS,
     plugins: { khata },
     rules: { "khata/no-tenant-id-in-mutation-schema": "error" },
   },
   {
     files: SERVER_ONLY_FILES,
-    ignores: ["**/*.test.{ts,tsx}"],
+    ignores: TESTS,
     plugins: { khata },
     rules: { "khata/require-server-only": "error" },
   },
+  {
+    // Content-based: any file that reads process.env (except NEXT_PUBLIC_*) or imports database /
+    // server packages must be server-only, whatever it is called.
+    files: SRC,
+    ignores: TESTS,
+    plugins: { khata },
+    rules: { "khata/require-server-only-for-server-apis": "error" },
+  },
 
   // --- Module boundaries (D-001: modular monolith) ----------------------------------------
-  // Disjoint file sets so each `no-restricted-imports` block applies cleanly.
+  // Disjoint file sets so each `no-restricted-imports` block applies cleanly. Relative-path escapes
+  // are covered by khata/no-relative-boundary-escape; the `**/x/**` patterns below are a second net.
   {
-    files: ["src/lib/**/*.{ts,tsx}"],
+    files: [`src/lib/**/*.${EXT}`],
     rules: {
       "no-restricted-imports": restrict([
         {
@@ -89,7 +113,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["src/components/**/*.{ts,tsx}"],
+    files: [`src/components/**/*.${EXT}`],
     rules: {
       "no-restricted-imports": restrict([
         {
@@ -101,7 +125,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["src/modules/**/*.{ts,tsx}"],
+    files: [`src/modules/**/*.${EXT}`],
     rules: {
       "no-restricted-imports": restrict([
         {
@@ -117,7 +141,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["src/app/**/*.{ts,tsx}", "src/proxy.ts"],
+    files: [`src/app/**/*.${EXT}`, `src/proxy.${EXT}`],
     rules: {
       "no-restricted-imports": restrict([
         {

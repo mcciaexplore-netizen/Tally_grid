@@ -137,7 +137,7 @@ If the diff is safe and matches the user's approvals, create a separate descript
 
 ### Q1 — Step B: Next.js scaffold and developer tooling
 
-**Status: DONE (2026-11-26)** — scaffold commit `e14d538` (code/tooling/guardrails) plus a follow-up documentation commit; no push, no remote. Evidence in Section 6 and `docs/phase-0b-plan.md` (Q1 update).
+**Status: DONE (2026-11-26)** — scaffold commit `e14d538` (code/tooling/guardrails) plus a follow-up documentation commit; no push, no remote. Evidence in Section 6 and `docs/phase-0b-plan.md` (Q1 update). *Independent review 2026-11-27: delivered as described, but lint-guardrail coverage gaps were found — see the 2026-11-27 log entry; fixes are proposed separately and need approval.*
 
 **Prerequisites:** Q0 completed and reviewed; D-001, D-006 (amended), D-007 (principle only), D-013 approved as recorded above.
 
@@ -320,3 +320,18 @@ Append-only record of actual outcomes. Do not rewrite earlier entries.
 - Defect found and fixed: one test run failed with a 30 s timeout of the first guardrail test (ESLint cold start on a slow filesystem). Fixed by warming ESLint up in `beforeAll` (separate commit); then 5 normal and 2 CPU-saturated runs all passed 58/58. Not proven impossible to recur.
 - Known limits: the money lint rule is a naming heuristic (Money module in Q2 is the real guard); no CI yet (Q6); screen-reader/cross-browser testing not done.
 - Next eligible item: Q2 (Step D Money module) — first action is a decision proposal only (D-022, Q-006a). Q3's prerequisite (Q1) is now met, but the queue order puts Q2 first. Q2 is **not started**; nothing continues without `APPROVE NEXT STEP`.
+
+### 2026-11-27 — Independent Q1 review, 6b3ff92 investigation, Q2 proposal prepared (NO implementation)
+- Commit `6b3ff92` is **not** in Khata Grid: it belongs to a different project (`Tender_Setu_Revamp`, TenderMatch: Express backend + Vite frontend). Nothing was imported, merged, cherry-picked or pushed.
+- Independent Q1 review re-checked the evidence: fresh-clone `pnpm install --frozen-lockfile` + `pnpm verify` green (58/58); `pnpm audit` and Gitleaks clean; all lagging ESLint plugins demonstrably execute under ESLint 10. **Finding:** 31 realistic probes of the lint guardrails — only 11 caught. Gaps classified 4 critical / 10 moderate / 6 minor (root `app/` and `.js` files bypass every guardrail; tenant-id rule only applies to files named `schema.ts`). Five gaps verified fixable with config-only changes in a scratch overlay. A small corrective task is **recommended and needs owner approval**; nothing in the repository was changed.
+- Q2 Money module: a decision proposal was prepared and presented in the report. **Nothing is approved.** Q2 stays BLOCKED until the owner approves the decisions it lists. No Money code, dependencies, commits or database changes were made; experiments ran in a scratch folder outside the repository.
+
+### 2026-11-27 — Task Q1-FIX DONE (corrective lint guardrails, decision D-028) — under delegated authority D-026
+- **Authority:** the owner delegated ownership of the build (D-026): continue task by task without per-task approval; stop only for essential business/accounting decisions, permission for external/irreversible actions, or a production-ready milestone. Recorded in `docs/decisions.md` (D-026 amends D-025; D-027 records the owner-approved Money decisions M1-M13 with M7 = BigInt; D-028 and D-029 are delegated decisions).
+- **Problem (from the independent review):** 31 realistic probes of the Q1 guardrails: only 11 caught. Classified 4 critical / 10 moderate / 6 minor.
+- **Fixed:** guardrails now apply to all source languages and to a stray root `app/`/`pages/` (plus `tests/structure/layout.test.ts` forbids those folders and the deprecated `middleware` file); the tenant-id rule is repo-wide, catches computed keys, `.get("companyId")` and `await req.json()` destructuring, and requires a `tenant-input-reviewed: TIR-nnn <reason>` tag whose id exists in the new registry `docs/tenant-input-reviews.md`; the money rule follows string-literal getters and the name a computation is assigned/returned to (`gross`/`net` added); server-only is also content-based (process.env, pg, @prisma/*, @supabase/*, node:fs) and filename patterns were extended; a new rule `khata/no-relative-boundary-escape` closes relative-path boundary escapes; dynamic deep imports and string-keyed `$queryRawUnsafe` access are caught.
+- **Result:** the same 31 probes: **27 caught** (24 by the expected rule id plus 3 caught by a different rule id), 4 left as documented known gaps (neutral-name `parseFloat` — inherent to a name heuristic; TypeScript-only input types; a bare `company` key; `Prisma.raw`, whose policy SD-07 is still open). The probes are now a permanent regression suite (`tests/lint/guardrails.test.ts`): the 4 known gaps are `it.fails` tests that will flag when they start being caught.
+- **Evidence:** `pnpm verify` green — format, `lint --max-warnings 0`, typecheck, **127 tests passed + 4 expected-fail**, production build.
+- **Still true:** the guardrails are guardrails, not proofs. The `Money` type (next task) is the real protection for money; server-side verification and RLS (later tasks) protect tenancy.
+- **Open (owner):** what "reviewed" means for the tenant-input registry (who signs off) — D-028 keeps this open; the registry is the mechanism.
+- **Next:** Q2 Money module (D-027).

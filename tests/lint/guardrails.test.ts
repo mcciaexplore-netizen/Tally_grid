@@ -98,60 +98,105 @@ describe("khata/no-float-money (D-007 principle)", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-describe("khata/no-tenant-id-in-mutation-schema (D-006 as amended: NOT a blanket ban)", () => {
-  const FILE = "src/modules/ledger/schema.ts";
+describe("khata/no-tenant-id-in-mutation-schema (D-006 as amended; D-028: repo-wide, registry-backed, NOT a blanket ban)", () => {
   const RULE = "khata/no-tenant-id-in-mutation-schema";
-  const unreviewed = `import { z } from "zod";\nexport const createLedgerInput = z.object({ companyId: z.string(), name: z.string() });`;
+  const schemaWith = (key: string) => `import { z } from "zod";\nexport const s = z.object({ ${key}: z.string() });`;
 
-  it("flags a tenant id in an ordinary business input schema", async () => {
-    const found = only(await lint(unreviewed, FILE), RULE);
+  it.each([
+    ["a conventionally named schema file", "src/modules/ledger/schema.ts"],
+    ["a Server Action file (inline schema)", "src/app/actions.ts"],
+    ["an unconventionally named file", "src/modules/ledger/input.ts"],
+    ["a shared lib file", "src/lib/anything.ts"],
+    ["a plain JS file", "src/modules/ledger/input.js"],
+  ])("flags a tenant id in a Zod schema in %s", async (_what, file) => {
+    const found = only(await lint(schemaWith("companyId"), file), RULE);
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toMatch(/selection hint, never proof of access/);
   });
 
-  it.each([["company_id"], ["tenantId"], ["tenant_id"]])("flags the key %s too", async (key) => {
-    const code = `import { z } from "zod";\nexport const s = z.object({ ${key}: z.string() });`;
-    expect(only(await lint(code, FILE), RULE)).toHaveLength(1);
+  it.each([["company_id"], ["tenantId"], ["tenant_id"], ['"company_id"']])("flags the key %s too", async (key) => {
+    expect(only(await lint(schemaWith(key), "src/modules/ledger/schema.ts"), RULE)).toHaveLength(1);
   });
 
-  it("allows a REVIEWED company-selection schema (comment above the statement)", async () => {
+  it("flags a computed key that cannot be checked statically", async () => {
+    const code = 'import { z } from "zod";\nexport const s = z.object({ ["company" + "Id"]: z.string() });';
+    const found = only(await lint(code, "src/modules/ledger/schema.ts"), RULE);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toMatch(/computed key/i);
+  });
+
+  it.each([
+    ['formData.get("companyId")', 'export async function a(fd: FormData) { return fd.get("companyId"); }'],
+    ['searchParams.get("company_id")', 'export const f = (p: URLSearchParams) => p.get("company_id");'],
+    [
+      "await request.json() destructuring",
+      "export async function a(r: Request) { const { companyId } = await r.json(); return companyId; }",
+    ],
+  ])("flags a tenant id read straight from request data: %s", async (_what, code) => {
+    expect(only(await lint(code, "src/app/actions.ts"), RULE)).toHaveLength(1);
+  });
+
+  it("allows a REVIEWED, REGISTERED input (tag above the statement)", async () => {
     const code = [
       'import { z } from "zod";',
-      "// tenant-input-reviewed: company selector used for switching; membership re-verified server-side (D-006)",
+      "// tenant-input-reviewed: TIR-000 company selector used for switching; membership re-verified server-side (D-006)",
       "export const selectCompanyInput = z.object({ companyId: z.string() });",
     ].join("\n");
-    expect(only(await lint(code, FILE), RULE)).toEqual([]);
+    expect(only(await lint(code, "src/modules/company/schema.ts"), RULE)).toEqual([]);
   });
 
-  it("allows a reviewed property (comment above the property)", async () => {
-    const code = [
+  it("allows a reviewed property (tag above the property) and a reviewed read", async () => {
+    const prop = [
       'import { z } from "zod";',
       "export const s = z.object({",
-      "  // tenant-input-reviewed: company switcher hint; server verifies membership on every request",
+      "  // tenant-input-reviewed: TIR-000 company switcher hint; server verifies membership on every request",
       "  companyId: z.string(),",
       "});",
     ].join("\n");
-    expect(only(await lint(code, FILE), RULE)).toEqual([]);
+    expect(only(await lint(prop, "src/app/actions.ts"), RULE)).toEqual([]);
+    const read = [
+      "// tenant-input-reviewed: TIR-000 company switcher hint; server verifies membership on every request",
+      'export const f = (fd: FormData) => fd.get("companyId");',
+    ].join("\n");
+    expect(only(await lint(read, "src/app/actions.ts"), RULE)).toEqual([]);
   });
 
-  it("rejects a review tag without a real reason", async () => {
+  it("rejects a tag whose id is not in the registry", async () => {
     const code = [
       'import { z } from "zod";',
-      "// tenant-input-reviewed: ok",
+      "// tenant-input-reviewed: TIR-999 pretend this was reviewed by somebody",
       "export const s = z.object({ companyId: z.string() });",
     ].join("\n");
-    const found = only(await lint(code, FILE), RULE);
+    const found = only(await lint(code, "src/modules/ledger/schema.ts"), RULE);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toMatch(/not listed in the tenant-input review registry/);
+  });
+
+  it("rejects a registered tag without a real reason", async () => {
+    const code = [
+      'import { z } from "zod";',
+      "// tenant-input-reviewed: TIR-000 ok",
+      "export const s = z.object({ companyId: z.string() });",
+    ].join("\n");
+    const found = only(await lint(code, "src/modules/ledger/schema.ts"), RULE);
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toMatch(/needs a real reason/);
   });
 
-  it("does not flag schemas without tenant ids", async () => {
-    const code = `import { z } from "zod";\nexport const s = z.object({ name: z.string(), notes: z.string().optional() });`;
-    expect(only(await lint(code, FILE), RULE)).toEqual([]);
+  it("rejects the old free-text tag (no registry id)", async () => {
+    const code = [
+      'import { z } from "zod";',
+      "// tenant-input-reviewed: company selector used for switching; membership re-verified",
+      "export const s = z.object({ companyId: z.string() });",
+    ].join("\n");
+    expect(only(await lint(code, "src/modules/ledger/schema.ts"), RULE)).toHaveLength(1);
   });
 
-  it("is scoped to schema files: the same code elsewhere is not blocked (no blanket ban)", async () => {
-    expect(only(await lint(unreviewed, "src/app/page.tsx"), RULE)).toEqual([]);
+  it("does not flag schemas without tenant ids, nor test files (no blanket ban)", async () => {
+    const ok =
+      'import { z } from "zod";\nexport const s = z.object({ name: z.string(), notes: z.string().optional() });';
+    expect(only(await lint(ok, "src/modules/ledger/schema.ts"), RULE)).toEqual([]);
+    expect(only(await lint(schemaWith("companyId"), "src/modules/ledger/schema.test.ts"), RULE)).toEqual([]);
   });
 });
 
@@ -241,5 +286,337 @@ describe("owner-required control: no unsafe raw SQL APIs", () => {
     const code =
       "export const f = (db: { $queryRaw: (s: TemplateStringsArray) => unknown }) => db.$queryRaw`select 1`;";
     expect(only(await lint(code, "src/modules/ledger/domain/q.ts"), RULE)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe("server-only by CONTENT (D-028)", () => {
+  const RULE = "khata/require-server-only-for-server-apis";
+
+  it.each([
+    ["reading process.env", "export const secret = process.env.DATABASE_URL;"],
+    ['process.env["X"]', 'export const secret = process.env["X"];'],
+    ["importing pg", 'import { Pool } from "pg";\nexport const p = Pool;'],
+    ["importing @prisma/client", 'import { PrismaClient } from "@prisma/client";\nexport const c = PrismaClient;'],
+    [
+      "importing @supabase/ssr",
+      'import { createServerClient } from "@supabase/ssr";\nexport const c = createServerClient;',
+    ],
+    ["importing node:fs", 'import fs from "node:fs";\nexport const r = fs.readFileSync;'],
+  ])("requires server-only when a file uses a server API: %s", async (_what, code) => {
+    expect(only(await lint(code, "src/lib/whatever.ts"), RULE)).toHaveLength(1);
+    expect(only(await lint(`import "server-only";\n${code}`, "src/lib/whatever.ts"), RULE)).toEqual([]);
+  });
+
+  it("allows NEXT_PUBLIC_* variables and test files without server-only", async () => {
+    expect(
+      only(await lint("export const u = process.env.NEXT_PUBLIC_APP_URL;", "src/lib/env.client.ts"), RULE),
+    ).toEqual([]);
+    expect(only(await lint("export const s = process.env.SECRET;", "src/lib/x.test.ts"), RULE)).toEqual([]);
+  });
+
+  it("also requires it by filename patterns that drifted before (db.ts, repository.ts)", async () => {
+    expect(only(await lint("export const db = {};", "src/lib/db.ts"), "khata/require-server-only")).toHaveLength(1);
+    expect(
+      only(await lint("export const q = 1;", "src/modules/ledger/repository.ts"), "khata/require-server-only"),
+    ).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe("relative-path and dynamic-import boundary escapes (D-028)", () => {
+  const REL = "khata/no-relative-boundary-escape";
+
+  it.each([
+    ["lib reaching into modules", "src/lib/a.ts", "../modules/ledger/repo"],
+    ["lib reaching into components", "src/lib/a.ts", "../components/ui/button"],
+    ["module reaching into another module's internals", "src/modules/ledger/a.ts", "../vouchers/repo"],
+    ["module reaching into app", "src/modules/ledger/domain/a.ts", "../../../app/page"],
+    ["component reaching into app", "src/components/a.tsx", "../app/page"],
+    ["component reaching into database access", "src/components/a.tsx", "../lib/db/client"],
+    ["app reaching into a module's internals", "src/app/page.tsx", "../modules/ledger/repo"],
+  ])("flags: %s", async (_what, file, spec) => {
+    expect(only(await lint(`import { x } from "${spec}";\nvoid x;`, file), REL)).toHaveLength(1);
+  });
+
+  it("allows legitimate relative imports", async () => {
+    const ok: Array<[string, string]> = [
+      ["src/modules/ledger/service.ts", "./repo"],
+      ["src/modules/ledger/domain/a.ts", "../repo"],
+      ["src/app/page.tsx", "../modules/ledger"],
+      ["src/components/a.tsx", "../lib/utils"],
+      ["src/lib/a.ts", "./utils"],
+    ];
+    for (const [file, spec] of ok) {
+      expect(only(await lint(`import { x } from "${spec}";\nvoid x;`, file), REL)).toEqual([]);
+    }
+  });
+
+  it("flags a dynamic import of a module internal by alias", async () => {
+    const msgs = await lint('export const f = () => import("@/modules/ledger/repo");', "src/app/page.tsx");
+    expect(only(msgs, "no-restricted-syntax").length).toBeGreaterThan(0);
+  });
+
+  it("flags string-keyed access to unsafe SQL APIs", async () => {
+    const code = "export const f = (db: { [k: string]: (s: string) => unknown }) => db['$queryRawUnsafe']('select 1');";
+    expect(only(await lint(code, "src/modules/ledger/domain/q.ts"), "no-restricted-syntax").length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+describe("coverage: guardrails also apply outside src/**/*.ts(x) (D-028)", () => {
+  it.each([
+    ["a .js file under src/", "src/modules/ledger/domain/x.js"],
+    ["a .mjs file under src/", "src/lib/x.mjs"],
+    ["a stray ROOT app/ folder", "app/page.tsx"],
+    ["a stray ROOT pages/ folder", "pages/index.tsx"],
+  ])("applies the money rule to %s", async (_what, file) => {
+    const code = "export const f = (price) => price * 1.18;";
+    expect(only(await lint(code, file), "khata/no-float-money").length).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Permanent regression suite of the 31 realistic probes from the independent Q1 review (2026-11-27).
+// `caught` = at least one of the listed rule ids must fire. KNOWN GAPS are `it.fails`: they document
+// what the guardrails cannot do (naming heuristic, type-only inputs, open policy) -- if one starts to
+// be caught the test fails, which is the signal to move it to the `caught` list and update the docs.
+describe("regression probes (independent Q1 review)", () => {
+  const MONEY_FILE = "src/modules/ledger/domain/x.ts";
+  const SCHEMA_FILE = "src/modules/ledger/schema.ts";
+  type Probe = [id: string, what: string, file: string, code: string, rules: string[]];
+
+  const caught: Probe[] = [
+    [
+      "M01",
+      "Number(formData.get('amount'))",
+      MONEY_FILE,
+      'export const f = (formData: FormData) => Number(formData.get("amount"));',
+      ["khata/no-float-money"],
+    ],
+    [
+      "M02",
+      "gst = Number(base) * 0.18",
+      MONEY_FILE,
+      "export const f = (base: string) => { const gst = Number(base) * 0.18; return gst; };",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M03",
+      "tax computed from neutral operands",
+      MONEY_FILE,
+      "export const f = (a: number, b: number) => { const tax = a * b; return tax; };",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M04",
+      "gross.toFixed(2)",
+      MONEY_FILE,
+      "export const f = (gross: number) => gross.toFixed(2);",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M05",
+      "reduce summing i.price",
+      MONEY_FILE,
+      "export const f = (items: { price: string }[]) => items.reduce((s, i) => s + Number(i.price), 0);",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M06",
+      "amount - discount",
+      MONEY_FILE,
+      "export const f = (amount: string, discount: string) => amount - discount;",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M08",
+      "Math.floor(paise / 100)",
+      MONEY_FILE,
+      "export const f = (paise: number) => Math.floor(paise / 100);",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M09",
+      "optional number param",
+      MONEY_FILE,
+      "export function f(price?: number) { return price; }",
+      ["khata/no-float-money"],
+    ],
+    ["M10", "number[] of amounts", MONEY_FILE, "export const amounts: number[] = [];", ["khata/no-float-money"]],
+    [
+      "M11",
+      "Intl.NumberFormat on a money value",
+      MONEY_FILE,
+      "export const f = (total: string) => new Intl.NumberFormat('en-IN').format(Number(total));",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M12",
+      "money in a .js file under src/",
+      "src/modules/ledger/domain/x.js",
+      "export const f = (price) => price * 1.18;",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M13",
+      "money in a ROOT app/ dir",
+      "app/page.tsx",
+      "export const f = (price: number) => price * 1.18;",
+      ["khata/no-float-money"],
+    ],
+    [
+      "M14",
+      "arrow function named calcTax returning a product",
+      MONEY_FILE,
+      "export const calcTax = (a: number, b: number) => a * b;",
+      ["khata/no-float-money"],
+    ],
+    [
+      "T01",
+      "companyId in schema.ts",
+      SCHEMA_FILE,
+      'import { z } from "zod";\nexport const s = z.object({ companyId: z.string() });',
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "T02",
+      "companyId in a Server Action file",
+      "src/app/actions.ts",
+      '"use server";\nimport { z } from "zod";\nexport const s = z.object({ companyId: z.string() });',
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "T03",
+      "companyId in an unconventionally named file",
+      "src/modules/ledger/input.ts",
+      'import { z } from "zod";\nexport const s = z.object({ companyId: z.string() });',
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "T04",
+      "computed key",
+      SCHEMA_FILE,
+      'import { z } from "zod";\nexport const s = z.object({ ["company" + "Id"]: z.string() });',
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "T06",
+      "reading companyId from FormData",
+      "src/app/actions.ts",
+      'export async function a(fd: FormData) { const id = fd.get("companyId"); return id; }',
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "S01",
+      "src/lib/db.ts without server-only",
+      "src/lib/db.ts",
+      "export const db = {};",
+      ["khata/require-server-only"],
+    ],
+    [
+      "S02",
+      "repository.ts without server-only",
+      "src/modules/ledger/repository.ts",
+      "export const q = 1;",
+      ["khata/require-server-only"],
+    ],
+    [
+      "S03",
+      "client component importing env.server",
+      "src/components/w.tsx",
+      '"use client";\nimport { env } from "@/lib/env.server";\nexport const W = () => env;',
+      ["khata/no-server-import-in-client"],
+    ],
+    [
+      "B01",
+      "relative cross-module deep import",
+      "src/modules/ledger/a.ts",
+      'import { x } from "../vouchers/repo";\nvoid x;',
+      ["khata/no-relative-boundary-escape"],
+    ],
+    [
+      "B02",
+      "lib reaching into modules via relative path",
+      "src/lib/a.ts",
+      'import { x } from "../modules/ledger/repo";\nvoid x;',
+      ["khata/no-relative-boundary-escape"],
+    ],
+    [
+      "B03",
+      "dynamic import of a module internal",
+      "src/app/page.tsx",
+      'export const f = () => import("@/modules/ledger/repo");',
+      ["no-restricted-syntax"],
+    ],
+    [
+      "B04",
+      "re-export of a module internal in app",
+      "src/app/page.tsx",
+      'export * from "@/modules/ledger/repo";',
+      ["no-restricted-imports"],
+    ],
+    [
+      "B05",
+      "component importing @/app",
+      "src/components/a.tsx",
+      'import { x } from "@/app/page";\nvoid x;',
+      ["no-restricted-imports"],
+    ],
+    [
+      "Q01",
+      "db.$queryRawUnsafe",
+      MONEY_FILE,
+      "export const f = (db: { $queryRawUnsafe: (s: string) => unknown }) => db.$queryRawUnsafe('select 1');",
+      ["no-restricted-syntax"],
+    ],
+    [
+      "Q02",
+      'db["$queryRawUnsafe"]',
+      MONEY_FILE,
+      "export const f = (db: { [k: string]: (s: string) => unknown }) => db['$queryRawUnsafe']('select 1');",
+      ["no-restricted-syntax"],
+    ],
+  ];
+
+  it.each(caught)("%s caught: %s", async (_id, _what, file, code, rules) => {
+    const fired = new Set((await lint(code, file)).map((m) => m.ruleId));
+    expect(rules.some((r) => fired.has(r))).toBe(true);
+  });
+
+  const knownGaps: Probe[] = [
+    [
+      "M07",
+      "parseFloat on a NEUTRALLY named value (inherent to a naming heuristic; the Money type is the real guard)",
+      MONEY_FILE,
+      "export const f = (v: string) => parseFloat(v);",
+      ["khata/no-float-money"],
+    ],
+    [
+      "T05",
+      "TypeScript-only input type with companyId (only Zod schemas / request reads are checked)",
+      SCHEMA_FILE,
+      "export interface CreateLedgerInput { companyId: string; name: string }",
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "T07",
+      "key 'company' is not recognised as a tenant id",
+      SCHEMA_FILE,
+      'import { z } from "zod";\nexport const s = z.object({ company: z.string() });',
+      ["khata/no-tenant-id-in-mutation-schema"],
+    ],
+    [
+      "Q03",
+      "Prisma.raw(userInput) -- tagged/raw SQL policy is still open (SD-07)",
+      MONEY_FILE,
+      "export const f = (P: { raw: (s: string) => unknown }, u: string) => P.raw(u);",
+      ["no-restricted-syntax"],
+    ],
+  ];
+
+  it.fails.each(knownGaps)("KNOWN GAP %s: %s", async (_id, _what, file, code, rules) => {
+    const fired = new Set((await lint(code, file)).map((m) => m.ruleId));
+    expect(rules.some((r) => fired.has(r))).toBe(true);
   });
 });
