@@ -81,6 +81,14 @@ All exact versions in `package.json`; lockfile committed. "Published" is the reg
 | vitest | 5.1.1 | 2026-11-18 | needs `vite` as an explicit peer |
 | vite | 7.3.8 | 2026-11-09 | vitest peer |
 | fast-check | 4.10.3 | 2026-11-18 | property-based tests (dev). 4.11.0 was < 7 days old when pinned |
+| prisma (CLI, dev) | 7.10.1 | 2026-10-15 | migrations / diff / generate. `latest` is the 8.0 RC — not used (D-003) |
+| @prisma/client | 7.10.1 | 2026-10-15 | query client, driver-adapter based (runtime) |
+| @prisma/adapter-pg | 7.10.1 | 2026-10-15 | Prisma 7 driver adapter (runtime) |
+| pg | 8.23.1 | 2026-09-30 | PostgreSQL driver (runtime); also used by DB scripts/tests |
+| @types/pg | 8.23.1 | 2026-08-17 | types (dev) |
+| effect (override) | 3.22.1 | 2026-07-30 | forced over `@prisma/config`'s 3.20.0 to clear GHSA-7589-6fvf-x4pw (D-033) |
+| supabase/postgres (image) | 17.12.0.000 | 2026-11-13 | local Postgres, pinned by digest in `infra/local/compose.yaml` (D-030) |
+| supabase/gotrue (image) | v2.198.0 | 2026-11-16 | local Auth, pinned by digest (D-030) |
 | big.js | 7.0.1 | 2025-04-21 | **test-only oracle** for the Money property tests (strict mode); not used by application code |
 | @types/big.js | 7.0.0 | 2026-05-21 | types for the oracle (dev) |
 | shadcn (CLI) | 4.23.0 | 2026-10-27 | **not installed**; run via `pnpm dlx shadcn@4.23.0` |

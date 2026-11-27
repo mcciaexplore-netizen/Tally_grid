@@ -1,5 +1,5 @@
 import path from "node:path";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: {
@@ -13,6 +13,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
+    // Database tests need the local PostgreSQL stack and have their own config: `pnpm test:db`.
+    exclude: [...configDefaults.exclude, "tests/db/**"],
     restoreMocks: true,
     // Lint-guardrail tests spin up ESLint with the full project config; give them headroom.
     testTimeout: 30_000,

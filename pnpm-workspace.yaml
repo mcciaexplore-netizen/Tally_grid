@@ -10,6 +10,8 @@ minimumReleaseAge: 10080
 # dependency of vite/vitest). It is NOT needed: esbuild ships its prebuilt binary via an
 # optional platform package, and `pnpm test` + `pnpm build` pass without running its script.
 # Do not run `pnpm approve-builds` without recording the reason here.
+# Reviewed 2026-11-27: pnpm also reports `prisma` and `@prisma/engines` build scripts as ignored. Not needed: the
+# schema-engine binary ships inside the package; `migrate`, `diff` and `generate` were verified without them.
 onlyBuiltDependencies: []
 
 # Peer-dependency exceptions (narrow and named; never a blanket relaxation).
@@ -23,3 +25,10 @@ peerDependencyRules:
     "eslint-plugin-import>eslint": "10"
     "eslint-plugin-jsx-a11y>eslint": "10"
     "eslint-plugin-react>eslint": "10"
+
+# Security override (2026-11-27): `prisma > @prisma/config` pins effect@3.20.0, which `pnpm audit` flags
+# (GHSA-7589-6fvf-x4pw, ReDoS in Schema.TemplateLiteral, fixed in 3.22.1). Pin the first patched release
+# (published 2026-07-30, well past the 7-day rule). Only the Prisma CLI loads it, and not with untrusted input;
+# the override removes the finding rather than relying on that. Delete once @prisma/config ships a patched pin.
+overrides:
+  effect: 3.22.1

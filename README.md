@@ -36,7 +36,7 @@ The documents are cross-referenced by ID; if one changes, the others must be upd
 
 ## Getting started (local development)
 
-**Prerequisites:** Node.js 24 (see `.nvmrc`), pnpm 10.33.x (the version pinned in `packageManager`), git. **No database, Docker or cloud account is needed yet.** `engine-strict` is on, so the wrong Node/pnpm version fails fast.
+**Prerequisites:** Node.js 24 (see `.nvmrc`), pnpm 10.33.x (the version pinned in `packageManager`), git. **Docker Desktop is needed for the database tests and `pnpm verify` (local Postgres + Auth; no cloud account, nothing hosted).** `engine-strict` is on, so the wrong Node/pnpm version fails fast.
 
 ```bash
 pnpm install --frozen-lockfile   # installs exactly what pnpm-lock.yaml pins
@@ -47,10 +47,13 @@ pnpm dev                         # http://localhost:3000 (Next.js dev server, Tu
 |---|---|
 | `pnpm dev` / `pnpm build` / `pnpm start` | Development server / production build / production server |
 | `pnpm lint` · `pnpm lint:fix` | ESLint (`--max-warnings 0`) including the project guardrails |
-| `pnpm typecheck` | `next typegen && tsc --noEmit` (strict TypeScript) |
+| `pnpm typecheck` | `prisma generate && next typegen && tsc --noEmit` (strict TypeScript) |
 | `pnpm format` · `pnpm format:check` | Prettier (docs, generated shadcn components and the vendored stylesheet are excluded) |
 | `pnpm test` · `pnpm test:watch` | Vitest unit tests and the lint-guardrail tests |
-| `pnpm verify` | **Local quality gate** — format:check, lint, typecheck, test, build. Run before every commit; never merge on red. |
+| `pnpm db:up` · `pnpm db:setup` | Start the local Postgres + Auth stack (Docker) and bring it to the current schema (roles, migrations, Prisma client). Idempotent. |
+| `pnpm db:migrate` · `pnpm db:drift` · `pnpm db:down` · `pnpm db:reset` | Apply pending migrations · fail on drift from `schema.prisma` · stop the stack · delete the local database volume. See [docs/runbooks/migrations.md](docs/runbooks/migrations.md). |
+| `pnpm test:db` | Database tests (roles, grants, RLS, numeric round-trip, migrations) against the real local database. |
+| `pnpm verify` | **Local quality gate** — format:check, lint, typecheck, test, test:db, build, scan:bundle. Run before every commit; never merge on red. Needs `pnpm db:up && pnpm db:setup` first. |
 
 **Environment variables:** none are required yet. `.env.example` is the template (placeholders only); real values go in untracked `.env.local`. Validated variables arrive with queue item Q3.
 

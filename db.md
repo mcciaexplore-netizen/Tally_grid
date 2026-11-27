@@ -1,6 +1,6 @@
 # Database Design — PostgreSQL
 
-> Status: **PROPOSED design sketch (revised in Phase 0B planning)** — not final DDL. Decisions: [docs/decisions.md](docs/decisions.md) (D-002…D-010, D-015, D-016, D-017, D-020, D-024). Invariants: [context.md](context.md). Scales, rounding and valuation are **provisional** pending Q-002, Q-006; opening-balance representation pending **Q-017**. Phase 0B creates only `users`, `companies`, `roles`, `memberships` (D-023); every other table below arrives in its own phase.
+> Status: **PROPOSED design sketch (revised in Phase 0B planning)** — not final DDL. Decisions: [docs/decisions.md](docs/decisions.md) (D-002…D-010, D-015, D-016, D-017, D-020, D-024). Invariants: [context.md](context.md). Scales, rounding and valuation are **provisional** pending Q-002, Q-006; opening-balance representation pending **Q-017**. Phase 0B creates only `users`, `companies`, `roles`, `memberships` (D-023); every other table below arrives in its own phase. **Implemented in Q4 (2026-11-27):** the baseline migration in `prisma/migrations/` (roles, privileges, RLS, `app.money_amount`); deviations from this sketch are recorded in D-031/D-032 (e.g. `users.email` is `text` + lower-case CHECK, not `citext`).
 
 ## 1. Conventions
 - Schema `app` for all tables/functions (not exposed by Supabase Data API — D-004). Auth identities live in Supabase's `auth` schema; we mirror the minimum into `app.users`.
@@ -17,7 +17,7 @@
 |---|---|---|
 | `app_owner` | Owns objects; used only by CI migrations | DDL |
 | `app_runtime` | Application connection | `SELECT/INSERT/UPDATE/DELETE` on allowed tables only; `NOBYPASSRLS`; `statement_timeout`; **no** UPDATE/DELETE on `audit_log`, **no** DDL |
-| `app_backup` | Scheduled dumps (Phase 6) | `SELECT` only; needs an RLS-exemption strategy. **Unverified vendor capability:** whether `BYPASSRLS` can be granted to a custom role on hosted Supabase was not confirmed (custom `LOGIN` roles are supported, pooled as `role.project_ref`). Fallback: dump as the owner role from a protected CI environment. Decide in Phase 6 after testing on a real project. |
+| `app_backup` | Scheduled dumps (Phase 6; not created yet) | `SELECT` only; needs an RLS-exemption strategy. **Unverified vendor capability:** whether `BYPASSRLS` can be granted to a custom role on hosted Supabase was not confirmed (custom `LOGIN` roles are supported, pooled as `role.project_ref`). Fallback: dump as the owner role from a protected CI environment. Decide in Phase 6 after testing on a real project. |
 | `anon`, `authenticated` (Supabase) | Data API roles | **No privileges** on schema `app` (CI-tested) |
 
 ## 3. Entity overview

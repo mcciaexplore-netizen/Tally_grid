@@ -43,8 +43,9 @@ Package manager is **pnpm** (Node 24). Run from the repository root:
 - `pnpm install --frozen-lockfile` — install exactly what `pnpm-lock.yaml` pins
 - `pnpm dev` / `pnpm build` / `pnpm start` — Next.js development server / production build / production server
 - `pnpm lint` (ESLint, zero warnings allowed) · `pnpm lint:fix`
-- `pnpm typecheck` (`next typegen && tsc --noEmit`)
+- `pnpm typecheck` (`prisma generate && next typegen && tsc --noEmit`)
 - `pnpm format` / `pnpm format:check` (Prettier)
 - `pnpm test` / `pnpm test:watch` (Vitest)
-- `pnpm verify` — the local quality gate: format:check → lint → typecheck → test → build. **Run it before every commit; never merge on red** (D-021).
-Not available yet (added by later queue items): database tests (`test:db`, Q4), migrations (Q4), end-to-end tests (`e2e`, Q7).
+- `pnpm db:up` · `pnpm db:setup` · `pnpm db:migrate` · `pnpm db:drift` · `pnpm db:down` · `pnpm db:reset` — local Postgres + Auth in Docker and Prisma migrations ([docs/runbooks/migrations.md](docs/runbooks/migrations.md)); `pnpm test:db` — database tests against the real local database
+- `pnpm verify` — the local quality gate: format:check → lint → typecheck → test → test:db → build → scan:bundle (needs `pnpm db:up && pnpm db:setup` first). **Run it before every commit; never merge on red** (D-021).
+Not available yet (added by later queue items): end-to-end tests (`e2e`, Q7).

@@ -1,0 +1,79 @@
+// Khata Grid - Prisma schema (queue item Q4). Mirrors the tables for typing; Prisma Migrate applies the SQL in
+// prisma/migrations. Everything Prisma cannot model (CHECK constraints, triggers, RLS, grants, functions,
+// domains) is hand-written SQL inside those migration files (D-003). Phase 0B tables only: users, companies,
+// roles, memberships (D-023). Money columns, when they arrive, use the `app.money_amount` domain (docs/money.md).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["app"]
+}
+
+model User {
+  /// = the Supabase Auth user id (JWT `sub`). No foreign key to auth.users on purpose (db.md section 4).
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Lower-case, normalised by the application; the database rejects mixed case (CHECK users_email_lower).
+  email       String       @unique
+  fullName    String?      @map("full_name")
+  isActive    Boolean      @default(true) @map("is_active")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  memberships Membership[]
+
+  @@map("users")
+  @@schema("app")
+}
+
+model Company {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  legalName      String?      @map("legal_name")
+  baseCurrency   String       @default("INR") @map("base_currency")
+  /// Financial-year start month (4 = April for India). Year-end policy is Q-005 and is not decided here.
+  fyStartMonth   Int          @default(4) @map("fy_start_month") @db.SmallInt
+  booksBeginDate DateTime?    @map("books_begin_date") @db.Date
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  roles          Role[]
+  memberships    Membership[]
+
+  @@map("companies")
+  @@schema("app")
+}
+
+model Role {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// NULL = a system role template available to every company.
+  companyId   String?      @map("company_id") @db.Uuid
+  name        String
+  isSystem    Boolean      @default(false) @map("is_system")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  company     Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  memberships Membership[]
+
+  @@unique([companyId, name])
+  @@map("roles")
+  @@schema("app")
+}
+
+model Membership {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  /// invited | active | suspended (CHECK memberships_status_valid)
+  status    String   @default("invited")
+  invitedBy String?  @map("invited_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, userId])
+  @@index([userId])
+  @@map("memberships")
+  @@schema("app")
+}

@@ -46,8 +46,10 @@ Multiplication, division, percentages, allocation/splitting, rounding, tax and c
 ## Database and API boundaries (for the database task)
 
 - Pass amounts to PostgreSQL as **text parameters** cast to `numeric`; read them back as text and `Money.parse` them. Never go through a JavaScript number.
-- **PostgreSQL facts to demonstrate by test in the database task (documented behaviour, not yet run here):** inserting `10.505` into `NUMERIC(18,2)` **silently rounds** to `10.51`; values beyond precision raise a "numeric field overflow" error; `NUMERIC` accepts `NaN` (and Infinity on recent versions); `SUM()` over `NUMERIC` is unbounded (no overflow). Therefore `Money`'s rejection of excess decimals is the main guard, and the schema should add a defence in depth (for example a domain over plain `numeric` with `CHECK (scale(VALUE) <= 2 AND VALUE <> 'NaN' AND abs(VALUE) < 1e16)`), decided and tested in the database task.
-- A Prisma adapter and a Zod `moneySchema` are added when those dependencies exist (D-027 M13).
+- **PostgreSQL facts — now DEMONSTRATED by `tests/db/numeric.test.ts` (D-032):** inserting `1.005` into `NUMERIC(18,2)` silently rounds to `1.01`; `NUMERIC(18,2)` accepts `NaN`; `SUM()` is unbounded (ten maximum amounts sum to 19 digits with no error).
+- **Defence in depth (D-032):** money columns use the domain `app.money_amount` = unconstrained `NUMERIC` with `CHECK (VALUE <> 'NaN' AND scale(VALUE) <= 2 AND abs(VALUE) <= 9999999999999999.99)`. It rejects excess decimals (including `1.500`), `NaN`, `+/-Infinity` and out-of-range values. (A domain over `NUMERIC(18,2)` would round before the check runs, so it is deliberately unconstrained.) NOT NULL is declared on the column; domains pass NULL. No table uses the domain yet; Phase 1A money columns must.
+- **Prisma adapter (D-027 M13, done):** `src/lib/db/money-adapter.ts` is the only place a `Prisma.Decimal` meets a `Money`: `moneyToDecimal` goes through the canonical string; `moneyFromDecimal` uses the exact `toFixed()` string and the strict `Money.parse`, so a stored value with excess decimals, `NaN`, `Infinity` or out of range is **rejected, never rounded**. Totals computed in SQL must be read back through it (it range-checks).
+- A Zod `moneySchema` is added with the first API boundary that accepts money (Phase 1A).
 
 ## Tests (`src/lib/money/*.test.ts`)
 

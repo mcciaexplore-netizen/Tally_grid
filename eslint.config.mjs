@@ -42,7 +42,7 @@ export default defineConfig([
   ...nextTs,
   prettier,
 
-  globalIgnores([".next/**", "out/**", "build/**", "coverage/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", "out/**", "build/**", "coverage/**", "next-env.d.ts", "src/generated/**"]),
 
   // A disable comment that no longer suppresses anything is itself an error (stops stale/blanket disables).
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
