@@ -1,6 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EnvValidationError } from "./env/schema";
 import { getServerEnv, resetServerEnvForTests } from "./env.server";
+
+beforeEach(() => {
+  // Vitest sets NODE_ENV=test; the rest of the required configuration is stubbed (never real credentials).
+  vi.stubEnv("DATABASE_URL", "postgresql://app_runtime:pw-not-real@127.0.0.1:54322/postgres");
+  vi.stubEnv("AUTH_API_URL", "http://127.0.0.1:54321");
+  resetServerEnvForTests();
+});
 
 afterEach(() => {
   resetServerEnvForTests();

@@ -37,6 +37,20 @@ const SERVER_ONLY_FILES = [
 
 const restrict = (patterns) => ["error", { patterns }];
 
+/** Prisma may be imported ONLY inside src/lib/db (D-035): everything else uses withUser()/withTenant(). */
+const PRISMA_ONLY_IN_DB = {
+  group: [
+    "@prisma/*",
+    "@prisma/**",
+    "@/generated/prisma",
+    "@/generated/prisma/**",
+    "**/generated/prisma",
+    "**/generated/prisma/**",
+  ],
+  message:
+    "Prisma is private to src/lib/db. Reach the database only through withUser() / withTenant() (D-035); a raw client would bypass the tenant context.",
+};
+
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -103,6 +117,20 @@ export default defineConfig([
   // are covered by khata/no-relative-boundary-escape; the `**/x/**` patterns below are a second net.
   {
     files: [`src/lib/**/*.${EXT}`],
+    ignores: [`src/lib/db/**/*.${EXT}`],
+    rules: {
+      "no-restricted-imports": restrict([
+        {
+          group: ["@/modules", "@/modules/**", "@/components", "@/components/**", "@/app", "@/app/**"],
+          message: "src/lib is foundational: it must not depend on modules, components or app routes.",
+        },
+        PRISMA_ONLY_IN_DB,
+      ]),
+    },
+  },
+  {
+    // The database boundary itself: the only place Prisma may be imported.
+    files: [`src/lib/db/**/*.${EXT}`],
     rules: {
       "no-restricted-imports": restrict([
         {
@@ -121,6 +149,7 @@ export default defineConfig([
           message:
             "UI components must not import repositories, services, database access or app routes. Receive data as props.",
         },
+        PRISMA_ONLY_IN_DB,
       ]),
     },
   },
@@ -137,6 +166,7 @@ export default defineConfig([
           message:
             "Import another module only through its public index (`@/modules/<name>`), never its internals. Use relative imports inside your own module.",
         },
+        PRISMA_ONLY_IN_DB,
       ]),
     },
   },
@@ -148,6 +178,7 @@ export default defineConfig([
           group: ["@/modules/*/*"],
           message: "Import a module only through its public index (`@/modules/<name>`), never its internals.",
         },
+        PRISMA_ONLY_IN_DB,
       ]),
     },
   },

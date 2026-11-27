@@ -44,15 +44,49 @@ export class EnvValidationError extends Error {
   }
 }
 
+/**
+ * The application connects as the restricted `app_runtime` role and NEVER as an owner/admin role (D-031, AC-E7).
+ * Hosted pooler user names look like `app_runtime.<project-ref>`, hence the optional suffix. The URL (which
+ * contains a password) is never echoed: a failure reports only the variable name.
+ */
+export function isRuntimeDatabaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return false;
+    if (url.hostname === "" || url.pathname.length < 2) return false;
+    return /^app_runtime(\..+)?$/.test(decodeURIComponent(url.username));
+  } catch {
+    return false; // unparsable URL or malformed percent-encoding
+  }
+}
+
+/** Base URL of the Supabase Auth (GoTrue) API: `http://127.0.0.1:54321` locally, `https://<ref>.supabase.co/auth/v1` hosted. */
+export function isAuthApiUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
+
 const serverSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
   LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
+  DATABASE_URL: z.string().refine(isRuntimeDatabaseUrl),
+  AUTH_API_URL: z.string().refine(isAuthApiUrl),
+  /** Supabase publishable key (not a secret; sent as the `apikey` header). Needed by hosted projects, not by the local stack. */
+  SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
 });
 
 export interface ServerEnv {
   readonly NODE_ENV: "development" | "test" | "production";
   /** Resolved log level: explicit value, else development "debug", test "silent", production "info". */
   readonly LOG_LEVEL: LogLevelSetting;
+  /** Connection string of the restricted `app_runtime` role. Contains a password: never log it. */
+  readonly DATABASE_URL: string;
+  readonly AUTH_API_URL: string;
+  readonly SUPABASE_PUBLISHABLE_KEY: string | undefined;
 }
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
@@ -90,7 +124,13 @@ export function parseServerEnv(source: EnvSource): ServerEnv {
   issues.push(...checkPublicEnvNames(source));
   if (issues.length > 0 || !parsed.success) throw new EnvValidationError(issues);
 
-  const { NODE_ENV, LOG_LEVEL } = parsed.data;
+  const { NODE_ENV, LOG_LEVEL, DATABASE_URL, AUTH_API_URL, SUPABASE_PUBLISHABLE_KEY } = parsed.data;
   const defaultLevel: LogLevelSetting = NODE_ENV === "production" ? "info" : NODE_ENV === "test" ? "silent" : "debug";
-  return Object.freeze({ NODE_ENV, LOG_LEVEL: LOG_LEVEL ?? defaultLevel });
+  return Object.freeze({
+    NODE_ENV,
+    LOG_LEVEL: LOG_LEVEL ?? defaultLevel,
+    DATABASE_URL,
+    AUTH_API_URL,
+    SUPABASE_PUBLISHABLE_KEY,
+  });
 }

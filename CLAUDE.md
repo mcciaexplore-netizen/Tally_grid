@@ -46,6 +46,6 @@ Package manager is **pnpm** (Node 24). Run from the repository root:
 - `pnpm typecheck` (`prisma generate && next typegen && tsc --noEmit`)
 - `pnpm format` / `pnpm format:check` (Prettier)
 - `pnpm test` / `pnpm test:watch` (Vitest)
-- `pnpm db:up` · `pnpm db:setup` · `pnpm db:migrate` · `pnpm db:drift` · `pnpm db:down` · `pnpm db:reset` — local Postgres + Auth in Docker and Prisma migrations ([docs/runbooks/migrations.md](docs/runbooks/migrations.md)); `pnpm test:db` — database tests against the real local database
+- `pnpm db:up` · `pnpm db:setup` · `pnpm db:migrate` · `pnpm db:drift` · `pnpm db:down` · `pnpm db:reset` — local Postgres + Auth in Docker and Prisma migrations ([docs/runbooks/migrations.md](docs/runbooks/migrations.md)); `pnpm test:db` — database and real-Auth tests against the local stack; `pnpm db:dev-env` — `.env.local` for `pnpm dev`
 - `pnpm verify` — the local quality gate: format:check → lint → typecheck → test → test:db → build → scan:bundle (needs `pnpm db:up && pnpm db:setup` first). **Run it before every commit; never merge on red** (D-021).
 Not available yet (added by later queue items): end-to-end tests (`e2e`, Q7).

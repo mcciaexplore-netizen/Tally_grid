@@ -1,5 +1,3 @@
-import { loadEnvFile } from "node:process";
-import { existsSync } from "node:fs";
 import { defineConfig } from "prisma/config";
 
 /**
@@ -13,8 +11,6 @@ import { defineConfig } from "prisma/config";
  * `?schema=app_meta` puts Prisma's bookkeeping table (`_prisma_migrations`) in the non-exposed `app_meta`
  * schema, owned by app_owner, instead of `public` (SD-06).
  */
-if (existsSync(".env.migrate.local")) loadEnvFile(".env.migrate.local");
-
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: { path: "prisma/migrations" },

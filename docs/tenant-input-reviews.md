@@ -17,3 +17,5 @@ Who may approve an entry is an owner decision (open; see `docs/decisions.md` D-0
 | Id | Location (file and export) | Purpose | Server re-verifies membership? | Reviewed by | Date |
 |----|----------------------------|---------|--------------------------------|-------------|------|
 | TIR-000 | *(reserved for automated lint tests; not a real input)* | Fixture id used by `tests/lint/guardrails.test.ts` | n/a | n/a | 2026-11-27 |
+
+**Not a schema, so not registered here (reviewed in D-035):** `withTenant(user, companyIdHint, fn)` in `src/lib/db/context.server.ts` receives a browser-supplied company id as a *selection hint*. It is validated as a UUID and then **verified against an active membership inside the transaction** (`app.is_member`) before any tenant context is set; every refusal is the same generic error. Every caller of `withTenant` passes an identity from `getVerifiedUser()`; a user id from a request body cannot type-check or pass the runtime brand.

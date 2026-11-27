@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EnvValidationError, checkPublicEnvNames, parseServerEnv } from "./schema";
+import { EnvValidationError, checkPublicEnvNames, isAuthApiUrl, isRuntimeDatabaseUrl, parseServerEnv } from "./schema";
 
 const SENTINEL = "s3cr3t-SENTINEL-value-9f2c";
+const DB_URL = "postgresql://app_runtime:pw-not-real@127.0.0.1:54322/postgres";
+const AUTH_URL = "http://127.0.0.1:54321";
+const BASE = { DATABASE_URL: DB_URL, AUTH_API_URL: AUTH_URL };
 
 function problems(source: Record<string, string | undefined>) {
   try {
@@ -15,8 +18,14 @@ function problems(source: Record<string, string | undefined>) {
 
 describe("parseServerEnv", () => {
   it("accepts a minimal valid environment and freezes the result", () => {
-    const env = parseServerEnv({ NODE_ENV: "production" });
-    expect(env).toEqual({ NODE_ENV: "production", LOG_LEVEL: "info" });
+    const env = parseServerEnv({ ...BASE, NODE_ENV: "production" });
+    expect(env).toEqual({
+      NODE_ENV: "production",
+      LOG_LEVEL: "info",
+      DATABASE_URL: DB_URL,
+      AUTH_API_URL: AUTH_URL,
+      SUPABASE_PUBLISHABLE_KEY: undefined,
+    });
     expect(Object.isFrozen(env)).toBe(true);
   });
 
@@ -25,43 +34,74 @@ describe("parseServerEnv", () => {
     ["development", "debug"],
     ["test", "silent"],
   ] as const)("defaults LOG_LEVEL for %s to %s", (nodeEnv, level) => {
-    expect(parseServerEnv({ NODE_ENV: nodeEnv }).LOG_LEVEL).toBe(level);
+    expect(parseServerEnv({ ...BASE, NODE_ENV: nodeEnv }).LOG_LEVEL).toBe(level);
   });
 
   it("an explicit LOG_LEVEL wins over the default", () => {
-    expect(parseServerEnv({ NODE_ENV: "production", LOG_LEVEL: "error" }).LOG_LEVEL).toBe("error");
+    expect(parseServerEnv({ ...BASE, NODE_ENV: "production", LOG_LEVEL: "error" }).LOG_LEVEL).toBe("error");
   });
 
-  it("NODE_ENV is required: production never guesses", () => {
-    expect(problems({})).toEqual([{ name: "NODE_ENV", problem: "missing" }]);
+  it("passes the optional publishable key through", () => {
+    expect(
+      parseServerEnv({ ...BASE, NODE_ENV: "test", SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })
+        .SUPABASE_PUBLISHABLE_KEY,
+    ).toBe("sb_publishable_x");
+  });
+
+  it("NODE_ENV, DATABASE_URL and AUTH_API_URL are required: production never guesses", () => {
+    expect(
+      problems({})
+        .map((i) => `${i.name}:${i.problem}`)
+        .sort(),
+    ).toEqual(["AUTH_API_URL:missing", "DATABASE_URL:missing", "NODE_ENV:missing"]);
   });
 
   it("empty and whitespace-only values count as unset", () => {
-    expect(problems({ NODE_ENV: "" })).toEqual([{ name: "NODE_ENV", problem: "missing" }]);
-    expect(problems({ NODE_ENV: "   " })).toEqual([{ name: "NODE_ENV", problem: "missing" }]);
-    expect(parseServerEnv({ NODE_ENV: "production", LOG_LEVEL: "  " }).LOG_LEVEL).toBe("info");
+    expect(problems({ ...BASE, NODE_ENV: "" })).toEqual([{ name: "NODE_ENV", problem: "missing" }]);
+    expect(problems({ ...BASE, NODE_ENV: "   " })).toEqual([{ name: "NODE_ENV", problem: "missing" }]);
+    expect(problems({ NODE_ENV: "test", DATABASE_URL: " ", AUTH_API_URL: AUTH_URL })).toEqual([
+      { name: "DATABASE_URL", problem: "missing" },
+    ]);
+    expect(parseServerEnv({ ...BASE, NODE_ENV: "production", LOG_LEVEL: "  " }).LOG_LEVEL).toBe("info");
   });
 
   it("rejects invalid enum values by name, and is case-sensitive", () => {
-    expect(problems({ NODE_ENV: "staging" })).toEqual([{ name: "NODE_ENV", problem: "invalid" }]);
-    expect(problems({ NODE_ENV: "Production" })).toEqual([{ name: "NODE_ENV", problem: "invalid" }]);
-    expect(problems({ NODE_ENV: "production", LOG_LEVEL: "verbose" })).toEqual([
+    expect(problems({ ...BASE, NODE_ENV: "staging" })).toEqual([{ name: "NODE_ENV", problem: "invalid" }]);
+    expect(problems({ ...BASE, NODE_ENV: "Production" })).toEqual([{ name: "NODE_ENV", problem: "invalid" }]);
+    expect(problems({ ...BASE, NODE_ENV: "production", LOG_LEVEL: "verbose" })).toEqual([
       { name: "LOG_LEVEL", problem: "invalid" },
     ]);
   });
 
   it("reports every problem at once", () => {
-    const issues = problems({ NODE_ENV: "x", LOG_LEVEL: "y", NEXT_PUBLIC_FOO: "1" });
-    expect(issues.map((i) => i.name).sort()).toEqual(["LOG_LEVEL", "NEXT_PUBLIC_FOO", "NODE_ENV"]);
+    const issues = problems({
+      NODE_ENV: "x",
+      LOG_LEVEL: "y",
+      NEXT_PUBLIC_FOO: "1",
+      DATABASE_URL: "nope",
+      AUTH_API_URL: "ftp://x",
+    });
+    expect(issues.map((i) => i.name).sort()).toEqual([
+      "AUTH_API_URL",
+      "DATABASE_URL",
+      "LOG_LEVEL",
+      "NEXT_PUBLIC_FOO",
+      "NODE_ENV",
+    ]);
   });
 
   it("NEVER echoes a value in the error message (a secret pasted in the wrong variable)", () => {
-    for (const source of [
-      { NODE_ENV: SENTINEL },
-      { NODE_ENV: "production", LOG_LEVEL: SENTINEL },
-      { NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: SENTINEL },
-      { NODE_ENV: "production", NEXT_PUBLIC_ANYTHING: SENTINEL },
-    ]) {
+    const sources = [
+      { ...BASE, NODE_ENV: SENTINEL },
+      { ...BASE, NODE_ENV: "production", LOG_LEVEL: SENTINEL },
+      { ...BASE, NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY: SENTINEL },
+      { ...BASE, NODE_ENV: "production", NEXT_PUBLIC_ANYTHING: SENTINEL },
+      // an OWNER/admin connection string must be rejected without printing its password
+      { ...BASE, NODE_ENV: "production", DATABASE_URL: `postgresql://postgres:${SENTINEL}@127.0.0.1:5432/postgres` },
+      { ...BASE, NODE_ENV: "production", DATABASE_URL: `not a url ${SENTINEL}` },
+      { ...BASE, NODE_ENV: "production", AUTH_API_URL: `http://user:${SENTINEL}@127.0.0.1:9999` },
+    ];
+    for (const source of sources) {
       try {
         parseServerEnv(source);
         throw new Error("expected failure");
@@ -76,8 +116,56 @@ describe("parseServerEnv", () => {
   });
 
   it("ignores unrelated variables (PATH etc.)", () => {
-    expect(parseServerEnv({ NODE_ENV: "test", PATH: "/usr/bin", HOME: "/root" }).NODE_ENV).toBe("test");
+    expect(parseServerEnv({ ...BASE, NODE_ENV: "test", PATH: "/usr/bin", HOME: "/root" }).NODE_ENV).toBe("test");
   });
+});
+
+describe("DATABASE_URL must be the restricted runtime role (AC-E7, D-031)", () => {
+  it.each([
+    "postgresql://app_runtime:pw@127.0.0.1:5432/postgres",
+    "postgres://app_runtime:pw@db.example.com:6543/postgres?sslmode=require",
+    "postgresql://app_runtime.abcdefghijklmnop:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres", // hosted pooler user
+    "postgresql://app_runtime:p%40ss%2Fword@127.0.0.1:5432/postgres", // percent-encoded password
+  ])("accepts %s", (url) => {
+    expect(isRuntimeDatabaseUrl(url)).toBe(true);
+  });
+
+  it.each([
+    ["owner role", "postgresql://app_owner:pw@127.0.0.1:5432/postgres"],
+    ["platform admin", "postgresql://postgres:pw@127.0.0.1:5432/postgres"],
+    ["superuser", "postgresql://supabase_admin:pw@127.0.0.1:5432/postgres"],
+    ["no user", "postgresql://127.0.0.1:5432/postgres"],
+    ["look-alike user", "postgresql://app_runtime_admin:pw@127.0.0.1:5432/postgres"],
+    ["prefix trick", "postgresql://xapp_runtime:pw@127.0.0.1:5432/postgres"],
+    ["no database", "postgresql://app_runtime:pw@127.0.0.1:5432"],
+    ["wrong scheme", "mysql://app_runtime:pw@127.0.0.1:3306/db"],
+    ["not a url", "app_runtime"],
+    ["malformed escape", "postgresql://app_runtime%ZZ:pw@127.0.0.1:5432/postgres"],
+    ["empty", ""],
+  ])("rejects %s", (_name, url) => {
+    expect(isRuntimeDatabaseUrl(url)).toBe(false);
+  });
+
+  it("an owner connection string makes boot fail with the variable name only", () => {
+    expect(
+      problems({ ...BASE, NODE_ENV: "production", DATABASE_URL: "postgresql://app_owner:pw@127.0.0.1:5432/postgres" }),
+    ).toEqual([{ name: "DATABASE_URL", problem: "invalid" }]);
+  });
+});
+
+describe("AUTH_API_URL", () => {
+  it.each(["http://127.0.0.1:54321", "https://abcdefgh.supabase.co/auth/v1", "https://auth.example.com"])(
+    "accepts %s",
+    (u) => {
+      expect(isAuthApiUrl(u)).toBe(true);
+    },
+  );
+  it.each(["", "127.0.0.1:54321", "ftp://x.example.com", "javascript:alert(1)", "http://user:pw@127.0.0.1:9999"])(
+    "rejects %j",
+    (u) => {
+      expect(isAuthApiUrl(u)).toBe(false);
+    },
+  );
 });
 
 describe("browser-exposure guard (INV-10)", () => {
@@ -104,7 +192,7 @@ describe("browser-exposure guard (INV-10)", () => {
   });
 
   it("a forbidden public name makes boot fail even when everything else is valid", () => {
-    expect(problems({ NODE_ENV: "production", NEXT_PUBLIC_SECRET: "x" })).toEqual([
+    expect(problems({ ...BASE, NODE_ENV: "production", NEXT_PUBLIC_SECRET: "x" })).toEqual([
       { name: "NEXT_PUBLIC_SECRET", problem: "forbidden_public" },
     ]);
   });

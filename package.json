@@ -21,6 +21,7 @@
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.ts",
     "db:env": "node scripts/db/env.mjs",
+    "db:dev-env": "node scripts/db/dev-env.mjs",
     "db:up": "node scripts/db/stack.mjs up",
     "db:down": "node scripts/db/stack.mjs down",
     "db:reset": "node scripts/db/stack.mjs reset",
@@ -35,6 +36,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@supabase/auth-js": "2.119.2",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "next": "16.4.6",

@@ -274,6 +274,62 @@ describe("module boundaries (D-001: modular monolith)", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+describe("Prisma is private to src/lib/db (D-035)", () => {
+  const RULE = "no-restricted-imports";
+  const IMPORTS = [
+    'import { PrismaClient } from "@prisma/client";',
+    'import { PrismaPg } from "@prisma/adapter-pg";',
+    'import { PrismaClient } from "@/generated/prisma/client";',
+    'import { Prisma } from "@/generated/prisma";',
+  ];
+  const outside = [
+    "src/modules/ledger/repo.ts",
+    "src/modules/ledger/domain/a.ts",
+    "src/app/page.tsx",
+    "src/app/api/x/route.ts",
+    "src/components/a.tsx",
+    "src/lib/other/a.ts",
+    "src/proxy.ts",
+  ];
+
+  it.each(IMPORTS)("flags %s outside src/lib/db", async (code) => {
+    for (const file of outside) {
+      expect(
+        only(
+          await lint(
+            `${code}
+void 0;`,
+            file,
+          ),
+          RULE,
+        ),
+        `${file}: ${code}`,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("allows Prisma inside src/lib/db (the boundary itself)", async () => {
+    for (const code of IMPORTS) {
+      expect(
+        only(
+          await lint(
+            `${code}
+void 0;`,
+            "src/lib/db/client.server.ts",
+          ),
+          RULE,
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  it("src/lib/db still may not depend on modules, components or app", async () => {
+    const code = 'import { x } from "@/modules/ledger";\nvoid x;';
+    expect(only(await lint(code, "src/lib/db/a.server.ts"), RULE)).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 describe("owner-required control: no unsafe raw SQL APIs", () => {
   const RULE = "no-restricted-syntax";
 

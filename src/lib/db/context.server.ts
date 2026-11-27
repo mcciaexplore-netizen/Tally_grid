@@ -1,0 +1,75 @@
+import "server-only";
+import type { Prisma } from "@/generated/prisma/client";
+import { TenantAccessError } from "@/lib/auth/errors";
+import { assertVerifiedUser, type VerifiedUser } from "@/lib/auth/verified-user.server";
+import { getPrisma } from "./client.server";
+
+/**
+ * The approved database boundary (D-035, implements D-024). Every tenant-scoped operation runs through one of
+ * these two functions:
+ *
+ *  - `withUser(user, fn)`           user-scoped: own memberships and the companies the user belongs to;
+ *  - `withTenant(user, companyId, fn)`  company-scoped: first VERIFIES, inside the same transaction and from the
+ *    database, that `user` has an ACTIVE membership of `companyId`; only then is the company context set.
+ *
+ * Properties (each covered by tests):
+ *  - the identity must be a `VerifiedUser` (issued only after `getUser()` succeeded); a plain id is rejected;
+ *  - the company id is a selection HINT, never proof (D-006): non-member, invited, suspended, unknown and
+ *    malformed ids all raise the same generic `TenantAccessError`, before `fn` runs (SD-12);
+ *  - context is set with `set_config(..., true)` = TRANSACTION-LOCAL, so it cannot leak to the next request on a
+ *    pooled connection; this is the ONLY place `set_config` may appear (structural test);
+ *  - fail closed: any error rolls the whole transaction back;
+ *  - row-level security is a GUARDRAIL against application mistakes, not a boundary against SQL injection or a
+ *    compromised app (SD-02): never build SQL from strings.
+ */
+export type Tx = Prisma.TransactionClient;
+
+const TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 } as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function setUserContext(tx: Tx, user: VerifiedUser): Promise<void> {
+  await tx.$queryRaw`SELECT set_config('app.user_id', ${user.id}, true)`;
+}
+
+export async function withUser<T>(user: VerifiedUser, fn: (tx: Tx, user: VerifiedUser) => Promise<T>): Promise<T> {
+  assertVerifiedUser(user);
+  return getPrisma().$transaction(async (tx) => {
+    await setUserContext(tx, user);
+    return fn(tx, user);
+  }, TRANSACTION_OPTIONS);
+}
+
+export async function withTenant<T>(
+  user: VerifiedUser,
+  companyIdHint: string,
+  fn: (tx: Tx, ctx: { user: VerifiedUser; companyId: string }) => Promise<T>,
+): Promise<T> {
+  assertVerifiedUser(user);
+  if (typeof companyIdHint !== "string" || !UUID.test(companyIdHint)) throw new TenantAccessError();
+  const companyId = companyIdHint.toLowerCase();
+  return getPrisma().$transaction(async (tx) => {
+    await setUserContext(tx, user);
+    // The single access-resolution function (D-017): an ACTIVE membership of the CURRENT user, read from the
+    // database under the user-scoped policy. Nothing from the request is trusted beyond "which company".
+    const rows = await tx.$queryRaw<{ member: boolean }[]>`SELECT app.is_member(${companyId}::uuid) AS member`;
+    if (rows[0]?.member !== true) throw new TenantAccessError();
+    await tx.$queryRaw`SELECT set_config('app.company_id', ${companyId}, true)`;
+    return fn(tx, { user, companyId });
+  }, TRANSACTION_OPTIONS);
+}
+
+/**
+ * Create the user's `app.users` row on first verified sign-in (SD-10: keyed by the Auth `sub`, only when the
+ * Auth e-mail is confirmed). Idempotent. The policy lets a user insert only their own row.
+ */
+export async function provisionUser(user: VerifiedUser): Promise<void> {
+  assertVerifiedUser(user);
+  if (!user.emailConfirmed || !user.email) throw new TenantAccessError();
+  const email = user.email;
+  await withUser(user, async (tx) => {
+    await tx.$queryRaw`
+      INSERT INTO app.users (id, email) VALUES (${user.id}::uuid, ${email})
+      ON CONFLICT (id) DO NOTHING
+      RETURNING id`;
+  });
+}
