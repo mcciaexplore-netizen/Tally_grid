@@ -2,7 +2,7 @@
 
 A modern, multi-company **accounting and inventory SaaS** inspired by Tally's workflows — India-first (INR, GST, April–March financial year), double-entry at the core, with a beginner-friendly guided interface and Tally-style depth.
 
-> **Status: Phase 0B in progress (execution delegated to the assistant, D-026).** Done: repository, Next.js shell, pinned toolchain, lint guardrails (corrected under D-028). In progress: the `Money` module (D-027: INR, 2 decimal places, BigInt minor units). Not started: database, authentication, accounting features. Nothing has been pushed or deployed. The live task list and evidence log are in `prompts.md`; decisions are in [docs/decisions.md](docs/decisions.md) (audit: [docs/decision-audit.md](docs/decision-audit.md)).
+> **Status: Phase 0B in progress (execution delegated to the assistant, D-026).** Done: repository, Next.js shell, pinned toolchain, lint guardrails (corrected under D-028), and the **`Money` module** (D-027: INR, exactly 2 decimal places, BigInt minor units, strict strings; see [docs/money.md](docs/money.md)). Next: environment validation, security headers and logging, then the local database foundation, authentication/tenant context, CI and the walking skeleton. Nothing has been pushed or deployed. The live task list and evidence log are in `prompts.md`; decisions are in [docs/decisions.md](docs/decisions.md).
 
 ## Key properties
 - Full double-entry accounting; every posted voucher balances; exact decimal arithmetic (no floats).
@@ -26,6 +26,8 @@ Next.js · React · TypeScript · Tailwind CSS · shadcn/ui · PostgreSQL · Pri
 | [docs/DEVELOPMENT_STANDARD.md](docs/DEVELOPMENT_STANDARD.md) | **Mandatory** Vibe Coding → Production-Ready SaaS Build Standard (verbatim, owner-supplied) |
 | [docs/phase-0b-plan.md](docs/phase-0b-plan.md) | Execution update (Step A results), documentation review log, Phase 0B plan (steps A–F, walking skeleton, acceptance criteria) |
 | [docs/decision-audit.md](docs/decision-audit.md) | Every decision: exact statement, status, recommendation, which step it blocks |
+| [docs/money.md](docs/money.md) | Money module guide: rules, API, exclusions (rounding policy open), database hazards, tests |
+| [docs/tenant-input-reviews.md](docs/tenant-input-reviews.md) | Registry of reviewed browser-supplied tenant ids (lint-enforced, D-028) |
 | [docs/security-design-review.md](docs/security-design-review.md) | Threat model for session variables/RLS, session verification, roles, `SECURITY DEFINER`, migration table |
 | [docs/templates/feature-spec.md](docs/templates/feature-spec.md) | Per-feature plan/design template (embeds the standard's Definition of Done) |
 | [CLAUDE.md](CLAUDE.md) | Binding references to the standard plus project-specific rules for AI-assisted development |
@@ -56,7 +58,7 @@ pnpm dev                         # http://localhost:3000 (Next.js dev server, Tu
 ```
 src/app/                 Next.js App Router: layout, pages, route handlers (api/health)
 src/components/ui/       shadcn/ui components (generated; formatted exactly as upstream)
-src/lib/                 shared foundation code (utils.ts); must not import modules/components/app
+src/lib/                 shared foundation code (utils.ts, money/); must not import modules/components/app
 src/modules/             (future) domain modules; import each other only via their public index
 tests/lint/              tests that run the real ESLint config against bad/good code
 tools/eslint-plugin-khata/  local lint rules (money, tenant-id input, server-only)

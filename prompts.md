@@ -166,7 +166,7 @@ Expected work, subject to verified compatibility:
 
 ### Q2 — Step D: Money module
 
-**Status: BLOCKED — D-022 and Q-006a precision/scale decision must be reviewed and approved first.**
+**Status: DONE (2026-11-27)** — decisions recorded as D-027 (owner-approved M1–M13, M7 = BigInt; supersedes D-022; resolves Q-006a and Q-012). Implementation, tests and evidence: see the 2026-11-27 log entry and `docs/money.md`.
 
 Do not invent monetary scale, rounding, precision, range, or display behavior. Before implementation, present a concise decision proposal covering:
 - Accepted input precision and scale.
@@ -182,7 +182,7 @@ Only implement after the user approves the relevant decisions. Tests must cover 
 
 ### Q3 — Step E1: Environment validation and server-only foundations
 
-**Status: BLOCKED — Q1 must be complete.**
+**Status: READY (2026-11-27)** — Q1 and Q2 are complete; proceeding under D-026 (delegated execution).
 
 Implement server-side environment validation, safe `.env.example`, server-only boundaries, structured logging with redaction, and agreed security headers. Do not add real secrets or hosted resources. Define clear development/test behavior for missing variables. Test invalid and missing configuration. Do not log credentials, tokens, session cookies, personal financial data, or full sensitive payloads.
 
@@ -335,3 +335,14 @@ Append-only record of actual outcomes. Do not rewrite earlier entries.
 - **Still true:** the guardrails are guardrails, not proofs. The `Money` type (next task) is the real protection for money; server-side verification and RLS (later tasks) protect tenancy.
 - **Open (owner):** what "reviewed" means for the tenant-input registry (who signs off) — D-028 keeps this open; the registry is the mechanism.
 - **Next:** Q2 Money module (D-027).
+
+### 2026-11-27 — Task Q2 DONE (Money module, decision D-027) — under delegated authority D-026
+- **Decisions:** the owner approved M1–M13 with M7 = BigInt minor units; recorded as D-027 (supersedes D-022; Q-006a resolved: 2 decimal places, reject never round; Q-012 resolved: INR only). Q-006b (rounding, multiplication, division, percentages, allocation, tax) stays OPEN and nothing for it exists in the module.
+- **Implemented** (`src/lib/money/`): `Money` (BigInt minor units in a true private field; creation only via strict `parse`/`tryParse`/`ZERO`/arithmetic; runtime-enforced construction token; frozen), `MoneyError` (constant messages, never echo input), `formatInr` (en-IN grouping from the canonical string, display only). Operations: add, sub, neg, abs, cmp/eq/lt/lte/gt/gte, sign, isZero/isPositive/isNegative, sum (empty = 0.00; final total range-checked), compare. Coercion (`valueOf`, `+m`, `m + 1`, `m < n`, `Number(m)`) throws. Range ±9,999,999,999,999,999.99.
+- **Dependencies added (dev-only, exact pins, 7-day rule respected):** fast-check 4.10.3, big.js 7.0.1 (test oracle), @types/big.js 7.0.0. No runtime dependency.
+- **Tests:** 157 unit/boundary tests; 22 property tests at 1,000 runs each with a seed logged and an independent big.js oracle; 13 format tests; type-level `@ts-expect-error` checks; an M11 test that fails if multiplication/division/rounding/etc. is ever added. Total suite now **320 passed + 4 expected-fail**.
+- **Test-strength check:** manual mutation testing (11 deliberate breakages of `money.ts`): 10 killed; the survivor is an equivalent mutant (BigInt has no negative zero). Original restored byte-for-byte (hash verified).
+- **Defects found while building:** (1) a TypeScript `private` constructor is erased at runtime, so plain JS could forge an out-of-range Money — fixed with a module-private creation token checked at runtime and a test that proves forging fails; (2) my own oracle misused numbers in big.js strict mode (strict mode correctly refused) — test bug, fixed; (3) one wrong expected string in a format test — test bug, fixed.
+- **Evidence:** `pnpm verify` green (format, lint --max-warnings 0, typecheck, 320 tests + 4 expected-fail, production build).
+- **Recorded for the database task:** PostgreSQL silently rounds excess decimals on insert into `NUMERIC(18,2)` and accepts `NaN`; defence in depth (domain/CHECK) to be designed and tested there. A Prisma adapter and Zod `moneySchema` come with those dependencies (M13).
+- **Next:** Q3 (environment validation, server-only foundations, redacting logger, security headers).

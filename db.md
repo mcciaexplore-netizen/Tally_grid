@@ -6,7 +6,7 @@
 - Schema `app` for all tables/functions (not exposed by Supabase Data API — D-004). Auth identities live in Supabase's `auth` schema; we mirror the minimum into `app.users`.
 - PKs: `uuid` (`gen_random_uuid()`); human-facing numbers (voucher no.) are separate columns.
 - Tenant tables: `company_id uuid NOT NULL` + composite uniqueness `(company_id, id)` so children can use composite FKs (D-005).
-- Money `numeric(18,2)`, quantity `numeric(18,3)`, rate `numeric(18,4)`, tax rate `numeric(7,4)` (provisional). Never `float`/`money`.
+- Money `numeric(18,2)`, quantity `numeric(18,3)`, rate `numeric(18,4)`, tax rate `numeric(7,4)` (provisional). Never `float`/`money`. **Update 2026-11-27 (D-027):** the amount scale of 2 and the range of `numeric(18,2)` are now approved for `Money`; quantity, rate and tax-rate scales remain provisional. PostgreSQL silently rounds excess decimals on insert and accepts `NaN`, so the database task must add a defence in depth (see `docs/money.md`).
 - Business dates are `date` (no time zone); instants are `timestamptz` (UTC; shown as Asia/Kolkata). `created_at`, `created_by`, `updated_at`, `updated_by` on mutable tables.
 - Enums as `text` + `CHECK` (easier to migrate than PG enums) or lookup tables.
 - Soft-delete only for master data (`is_active`); accounting rows are never deleted once posted (INV-03).

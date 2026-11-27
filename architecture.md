@@ -155,7 +155,7 @@ Khata_Grid/
 ├─ src/
 │  ├─ app/                    # routes: (auth)/, (app)/c/[company]/…, api/ (health, webhooks only)
 │  ├─ modules/<module>/       # domain/, service.ts, repo.ts, schema.ts (Zod), permissions.ts, index.ts, __tests__/
-│  ├─ lib/                    # money/, db/ (withUser, withTenant, client), auth/, env.server.ts, env.client.ts, errors/, logger/
+│  ├─ lib/                    # money/ (exists: Money type, D-027), db/ (withUser, withTenant, client), auth/, env.server.ts, env.client.ts, errors/, logger/
 │  └─ components/             # ui/ (shadcn), forms/, layout/, reports/
 ├─ prisma/                    # schema.prisma, migrations/ (SQL incl. hand-written), seed/
 ├─ db/                        # sql/ reference copies of functions/policies (generated into migrations), grants checks

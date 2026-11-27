@@ -80,6 +80,9 @@ All exact versions in `package.json`; lockfile committed. "Published" is the reg
 | server-only | 0.0.1 | 2022-09-03 | build-time guard for server-only modules |
 | vitest | 5.1.1 | 2026-11-18 | needs `vite` as an explicit peer |
 | vite | 7.3.8 | 2026-11-09 | vitest peer |
+| fast-check | 4.10.3 | 2026-11-18 | property-based tests (dev). 4.11.0 was < 7 days old when pinned |
+| big.js | 7.0.1 | 2025-04-21 | **test-only oracle** for the Money property tests (strict mode); not used by application code |
+| @types/big.js | 7.0.0 | 2026-05-21 | types for the oracle (dev) |
 | shadcn (CLI) | 4.23.0 | 2026-10-27 | **not installed**; run via `pnpm dlx shadcn@4.23.0` |
 Runtime: Node 24.12.0, pnpm 10.33.0 (`engines` + `packageManager`). `pnpm audit` / `--prod`: no known vulnerabilities (2026-11-26).
 
