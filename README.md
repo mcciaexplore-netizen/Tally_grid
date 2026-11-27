@@ -53,8 +53,9 @@ pnpm dev                         # http://localhost:3000 (Next.js dev server, Tu
 | `pnpm db:up` · `pnpm db:setup` | Start the local Postgres + Auth stack (Docker) and bring it to the current schema (roles, migrations, Prisma client). Idempotent. |
 | `pnpm db:migrate` · `pnpm db:drift` · `pnpm db:down` · `pnpm db:reset` | Apply pending migrations · fail on drift from `schema.prisma` · stop the stack · delete the local database volume. See [docs/runbooks/migrations.md](docs/runbooks/migrations.md). |
 | `pnpm db:dev-env` | Create `.env.local` (git-ignored) with the local `DATABASE_URL` and `AUTH_API_URL` so `pnpm dev` / `pnpm start` work. Run by `db:setup`. |
+| `pnpm hygiene` · `pnpm audit:deps` · `pnpm hooks:install` | Name-based repository checks (secret-shaped files, case collisions, CRLF) · dependency audit (needs the network) · enable the git hooks. See [docs/runbooks/ci.md](docs/runbooks/ci.md). |
 | `pnpm test:db` | Database tests (roles, grants, RLS, numeric round-trip, migrations) against the real local database. |
-| `pnpm verify` | **Local quality gate** — format:check, lint, typecheck, test, test:db, build, scan:bundle. Run before every commit; never merge on red. Needs `pnpm db:up && pnpm db:setup` first. |
+| `pnpm verify` | **Local quality gate** — hygiene, format:check, lint, typecheck, test, test:db, build, scan:bundle. Run before every commit; never merge on red. Needs `pnpm db:up && pnpm db:setup` first. |
 
 **Environment variables:** none are required yet. `.env.example` is the template (placeholders only); real values go in untracked `.env.local`. Validated variables arrive with queue item Q3.
 

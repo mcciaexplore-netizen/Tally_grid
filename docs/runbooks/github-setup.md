@@ -57,7 +57,7 @@ git push -u origin develop
 **Collaborators:** none for now. When someone is added, give the minimum role (Write for developers, Read for reviewers) and revisit D-021.
 
 ## 6. What Claude will provide later (Step F)
-CI workflow (`ci.yml`), `dependabot.yml`, PR template, `CODEOWNERS`, a local `pnpm verify` **pre-push gate** and a pre-commit secret scan — the compensating controls for §7. The workflows only start running once pushed to GitHub, and Claude will not state that CI passes until you have confirmed a real run.
+**Provided in Q6 (2026-11-27):** CI workflow (`.github/workflows/ci.yml`), `dependabot.yml`, a PR template, a local `pnpm verify` **pre-push gate** and a pre-commit hygiene + secret scan (`.githooks/`, install with `pnpm hooks:install`) — the compensating controls for §7. Details and the manual process: [ci.md](ci.md). **Not provided:** `CODEOWNERS` (it needs your real GitHub handle, Q-015 — add it after the repository exists). The workflows only start running once pushed to GitHub, and Claude will not state that CI passes until you have confirmed a real run.
 
 ## 7. What is NOT available on GitHub Free for a private repository
 | Protection | Status on Free + private | Source |

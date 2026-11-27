@@ -16,6 +16,8 @@ Status (updated 2026-11-27): **Execution delegated to the assistant (D-026).** S
 
 The D-001/D-006/D-007/D-013 approvals are recorded from the owner's execution file (`prompts.md`, Section 2, "Decisions newly approved by the user for the next foundation work"); the others were approved in earlier instructions.
 
+**Accepted under delegation (D-026) when queue item Q6 started, 2026-11-27:** D-036. 
+
 **Accepted under delegation (D-026) when queue item Q5 started, 2026-11-27:** D-011 (mechanism amended), D-034, D-035. 
 
 **Accepted under delegation (D-026) when queue item Q4 started, 2026-11-27:** D-002, D-003, D-004, D-005, D-014, D-015, D-020 (mechanism amended by D-030), D-024, plus D-030-D-033 below; each stays open to owner review or override.
@@ -233,6 +235,13 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 - **One transaction per call.** `set_config(..., true)` (transaction-local) sets `app.user_id`; `withTenant` then **verifies the active membership inside the same transaction from the database** and only then sets `app.company_id`; a non-member, invited or suspended membership, a non-existent company and a malformed id all throw the same generic `TenantAccessError` before `fn` runs (SD-12: no existence leak). The browser-supplied company id is a selection hint, never proof (D-006).
 - **Guards:** lint forbids importing Prisma (`@prisma/*`, the generated client) outside `src/lib/db`; a structural test fails if `set_config(` appears anywhere else or with a non-local flag; tests cover missing context, invalid/other-tenant membership, concurrency (interleaved contexts on a small pool), unauthorised role changes (runtime has no write grant), and the documented limitation that GUC context is a guardrail, not a boundary (SD-02).
 - **Not here:** per-permission checks (who may post) belong to the service layer in Phase 1A; `app.create_company()` and invitations are Phase 1A.
+
+### D-036 — CI and local quality gate on GitHub Free (**Accepted (delegated 2026-11-27)**; implements D-021 and D-019)
+- **Verified facts (vendor documentation, 2026-11-27):** a private repository on GitHub Free gets Actions (from an included monthly allowance) and Dependabot, but **no enforced branch protection or rulesets, no required status checks, no CodeQL and no secret-scanning push protection** (those need a paid plan). Therefore CI **reports, it does not block**; "no merge on red" is a team rule (docs/runbooks/ci.md §5). No claim in any document or workflow says otherwise, and the workflow states that it has never been run.
+- **Decision:** one workflow job on `ubuntu-24.04` (case-sensitive filesystem) runs the whole local gate plus what needs the network or full history: frozen install, hygiene, gitleaks over full history (pinned version + pinned SHA-256), dependency audit (production: any; all: high+), format, lint, typecheck, unit/structural tests, local Postgres + Auth stack, database/Auth tests, drift check, build, bundle scan. Supply chain: only `actions/checkout` and `actions/setup-node`, each pinned to a full commit SHA; pnpm via Corepack at the version in `package.json`; read-only token; no secrets; no `pull_request_target`.
+- **Linux case-sensitivity (the `.ENV` class of mistake):** found by test, not assumed — on a case-sensitive checkout `.ENV`, `.Env.local`, `KEY.PEM`, `Credentials.JSON` were **not** ignored although they are on Windows. `.gitignore` now carries 51 generated case-variants of its sensitive patterns; `tests/structure/ignore-case.test.ts` proves it with `core.ignorecase=false`; `scripts/ci/hygiene.mjs` rejects tracked secret-shaped files case-insensitively and case-colliding paths; hygiene also rejects CRLF in migrations, hooks and workflows (two files written by a script carried CRLF; migrations are checksummed byte for byte).
+- **Compensating controls (D-021):** `.githooks/pre-commit` (hygiene + gitleaks on staged changes, warns loudly if gitleaks is missing) and `.githooks/pre-push` (`pnpm verify`), installed with `pnpm hooks:install`; PR template with the Definition of Done and an explicit "do not merge on red"; Dependabot for npm and GitHub Actions with a 7-day cooldown (Docker images are bumped by hand, D-030).
+- **Not done, on purpose:** no remote, no push, no repository settings; no CODEOWNERS file (the owner's GitHub handle is unknown, Q-015); no paid feature; no claim that CI passes until a real run exists.
 
 ---
 
