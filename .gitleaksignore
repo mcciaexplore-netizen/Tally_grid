@@ -1,0 +1,4 @@
+# Reviewed false positive (2026-11-29): the value is the PUBLIC example token from jwt.io (payload {"sub":"1234567890"},
+# signature "SflKxw...") used as a fixture for the log-redaction tests. It signs nothing and is not a credential.
+# One fingerprint, nothing broader: any other finding must still fail the scan.
+77fa4e9a405de03e7f9585e585a989ee7a0296f3:src/lib/logging/logging.test.ts:jwt:6
