@@ -16,6 +16,8 @@ Status (updated 2026-11-27): **Execution delegated to the assistant (D-026).** S
 
 The D-001/D-006/D-007/D-013 approvals are recorded from the owner's execution file (`prompts.md`, Section 2, "Decisions newly approved by the user for the next foundation work"); the others were approved in earlier instructions.
 
+**Owner instruction of 2026-11-29 (Phase 1A):** D-038 (interim retention and audit policy — owner-defined, interim, Q-007 stays open for the final periods). **Accepted under delegation (D-026) in Phase 1A, 2026-11-29:** D-039 (invitations; delivery disabled), D-040 (authorisation model, SD-03 resolved), D-041 (audit), D-042 (financial years; configurable accounting infrastructure), D-044 (SD-02 position — SD-02 itself stays OPEN), D-045 (SD-13 local mitigation — SD-13 stays OPEN and blocks production), D-043 (review of all delegated decisions: Part F).
+
 **Accepted under delegation (D-026) when queue item Q7 started, 2026-11-27:** D-023 (refined by D-037), D-037.
 
 **Accepted under delegation (D-026) when queue item Q6 started, 2026-11-27:** D-036.
@@ -353,3 +355,32 @@ Full reasoning: [security-design-review.md](security-design-review.md). **None o
 | SD-11 | Abuse controls for sign-in and company creation (rate limits, lockout, CAPTCHA, per-user company cap) | Step C config / Phase 1A | Configure Auth rate limits locally in Step C; cap companies per user in 1A |
 | SD-12 | Error-handling policy that prevents existence leaks (unique/FK violations, not-a-member vs nonexistent company, timing) | Step E / skeleton | One generic response; per-company unique constraints; non-guessable company identifiers in URLs |
 | SD-13 | Platform `supautils` lets any login role create privileged extensions (`http`, `pg_net`, `pg_cron`, `dblink`, ...); cannot be closed in SQL | Before launch (verify on the hosted project) | Accept the residual risk for the MVP, restrict outbound network access at the platform level if available, re-verify on the hosted project (SD-08); see D-033 |
+
+---
+
+## Part F — Review of the decisions taken under delegation (owner instruction 2026-11-29; D-043)
+
+**Scope and rule.** Every decision marked `Accepted (delegated …)` was re-read against the owner's criteria: *retain routine, reversible technical decisions unless there is a concrete reason to change them; reopen decisions that create material accounting, security, privacy, data-integrity, legal or financial risk; record the rationale; change nothing silently.* The wording of an earlier decision is **not edited**; where a later decision changes it, the later entry says so and the earlier entry is listed below as *amended*.
+
+**Result: no delegated decision was reopened; two were amended by Phase 1A decisions; three carry a requirement or risk that is still open and needs the owner.** Reasons are concrete, not blanket.
+
+| Decision | Verdict | Rationale |
+|----------|---------|-----------|
+| D-002 DB enforces invariants first | **Retained** | Phase 1A followed it: every rule (last owner, non-escalation, overlap, append-only audit, token single-use) is a constraint, trigger or definer function first, with application checks as the second line. Reversible by nature; no new risk |
+| D-003 Prisma 7.10.x pinned, SQL-first | **Retained** | Found a real Prisma limitation in 1A (void results via `$queryRaw`) and handled it in code; the Prisma schema still mirrors the tables and `db:drift` is clean. Routine and reversible |
+| D-004 Supabase = Postgres + Auth only | **Retained** | Unchanged and tested (no privileges for `anon`/`authenticated`). The hosted project's extension posture is the separate open item SD-13 |
+| D-005 shared schema + FORCE'd RLS | **Retained; limitation re-stated** | Now backed by an auto-generated isolation matrix over every tenant table (27 tests). The guardrail-not-boundary limitation (SD-02) is unchanged and stays an **owner decision** (D-044) — not accepted here |
+| D-011 Supabase Auth; MFA for Owner/Admin | **Retained — requirement NOT implemented** | The decision says TOTP MFA is mandatory for Owner/Admin. It is **not built** (needs the Auth MFA enrolment flow). Material security gap: recorded as a **production blocker** in the release-readiness review rather than silently dropped |
+| D-014 tests on real PostgreSQL | **Retained, extended** | 435 database tests + 9 module tests against the real Prisma client; this layer found a defect the SQL-level tests could not |
+| D-015 forward-only migrations; SD-03 open | **Amended by D-040** | SD-03 (data on FORCE'd tables) was resolved for Phase 1A by a narrow, in-migration `NO FORCE` bracket with `FORCE` restored and asserted by tests. Verified from-empty rebuild reproduces the full catalog. Hosted `BYPASSRLS` availability stays unverified (SD-08) |
+| D-020 → D-030 local stack mechanism | **Retained** | Compose + pinned images; now also carries `hardening.conf` (D-045). No cost, no hosted contact |
+| D-023 / D-037 skeleton scope and member list | **D-037 amended by D-040** | The member list was visible to every active member; it is now behind `members.view` (privacy: names and e-mail of co-members). A privacy-motivated tightening, covered by tests |
+| D-024 two contexts, definer write path | **Retained and implemented** | The reviewed-definer-function model now covers 15 functions with a catalog review gate (owner, empty `search_path`, ACL, no dynamic SQL, schema-qualified); permissions re-checked inside the database |
+| D-028 lint guardrails and tenant-input registry | **Retained** | Registry extended with TIR-002..004. **Who signs off the entries is still the owner's** (all "pending owner sign-off") |
+| D-029 emergency package-age override | **Retained** | Supply-chain policy; not used in 1A. No new dependency was added in Phase 1A |
+| D-030 / D-031 / D-032 / D-033 (images, DB design, money domain, platform findings) | **Retained** | D-031's sentence "no SECURITY DEFINER function exists yet" is **historical** (superseded by D-037 and D-040). D-033's SD-13 text is superseded in substance by D-045. The money domain has no columns yet (nothing to re-test) |
+| D-034 `getUser()` on every operation (SD-01) | **Retained** | Revocation detection mattered in 1A: suspending a member is effective at the next request (E2E: suspended member gets the same 404 as a stranger) |
+| D-035 `withUser`/`withTenant` boundary | **Retained** | `src/lib/tenant.server.ts` builds on it (permissions loaded per request, friendly refusals); the database still re-checks every write |
+| D-036 CI on GitHub Free | **Retained — but still never run** | Owner-approved D-021 explains why CI reports and cannot block. The workflow has **never executed on GitHub**: unverified, listed as an owner action (create the repository) |
+
+**Items that need the owner (not decided here):** SD-02 acceptance or the stronger mechanism (D-044); SD-13 hosted check (D-045); the MFA requirement of D-011; who signs off tenant-input reviews (D-028); the provisional role matrix and constants (ca-review-items.md CA-09); the first real CI run.

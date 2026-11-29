@@ -64,6 +64,8 @@ This exact sequence was executed on 2026-11-27 (several times while building Q4;
 
 ## 7. Known limits
 
-- SD-03 (how data migrations pass `FORCE`d RLS) is open; there are no data migrations yet.
+- **SD-03 resolved for Phase 1A (D-040):** data written by a migration (the system role templates) is inserted by `app_owner` between `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` and `… FORCE ROW LEVEL SECURITY` **inside that migration file's own implicit transaction** (a failure rolls everything back, including the `NO FORCE`); no `BYPASSRLS` is used; `tests/db/rls-catalog.test.ts` asserts every table is `FORCE`d afterwards. Do the same, narrowly, for any future data migration, and review it as security-sensitive.
+- **Extensions are created by the bootstrap, not by migrations.** `scripts/db/bootstrap.mjs` (platform admin) creates `btree_gist` (needed by the financial-year overlap constraint); the migration only checks it exists. The local/CI stack empties `supautils.privileged_extensions` (`infra/local/db/hardening.conf`, SD-13/D-045), so the migration role could not create it anyway.
+- **Handing a function to `app_definer`:** do every `GRANT`/`REVOKE`/`COMMENT` first, then `ALTER FUNCTION … OWNER TO app_definer` (the owner loses those rights afterwards); a trigger function that later migrations must attach needs `SET ROLE app_definer; GRANT EXECUTE … TO app_owner; RESET ROLE;` after the hand-over (a grant made before it is absorbed into the old owner's implicit rights). See migration `20261129000000_audit_and_permissions`.
 - The local stack allows e-mail auto-confirm and has no SMTP; production settings are a Phase 6 task.
 - SD-13: the platform's `supautils` lets any login role create privileged extensions; see decisions D-033.

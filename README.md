@@ -2,7 +2,7 @@
 
 A modern, multi-company **accounting and inventory SaaS** inspired by Tally's workflows — India-first (INR, GST, April–March financial year), double-entry at the core, with a beginner-friendly guided interface and Tally-style depth.
 
-> **Status: Phase 0B in progress (execution delegated to the assistant, D-026).** Done: repository, Next.js shell, pinned toolchain, lint guardrails (corrected under D-028), and the **`Money` module** (D-027: INR, exactly 2 decimal places, BigInt minor units, strict strings; see [docs/money.md](docs/money.md)). Next: environment validation, security headers and logging, then the local database foundation, authentication/tenant context, CI and the walking skeleton. Nothing has been pushed or deployed. The live task list and evidence log are in `prompts.md`; decisions are in [docs/decisions.md](docs/decisions.md).
+> **Status (2026-11-29): Phase 0B complete; Phase 1A (identity completion, company setup, financial years, audit infrastructure, invitations with delivery disabled) implemented locally and tested — see [docs/phase-1a-release-readiness.md](docs/phase-1a-release-readiness.md) for what is done, what is partial and what needs the owner.** Execution is delegated to the assistant (D-026). Not production-ready: SD-02 and SD-13 are open, MFA is not built, CI has never run (no remote), backups are untested. Nothing has been pushed or deployed. Evidence log: `prompts.md`; decisions: [docs/decisions.md](docs/decisions.md); items needing an accountant: [docs/ca-review-items.md](docs/ca-review-items.md).
 
 ## Key properties
 - Full double-entry accounting; every posted voucher balances; exact decimal arithmetic (no floats).

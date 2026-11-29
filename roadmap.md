@@ -51,7 +51,7 @@ Exit: every acceptance criterion of the plan met with evidence; skeleton E2E and
 
 ## Phase 1 — Core Accounting
 
-### 1A — Identity completion, company setup, financial years, audit infrastructure · M — *needs: 0B, Q-007 (retention/audit-trail rules); FY states kept neutral to Q-005*
+### 1A — Identity completion, company setup, financial years, audit infrastructure · M — *needs: 0B, Q-007 (retention/audit-trail rules); FY states kept neutral to Q-005* — **IMPLEMENTED LOCALLY 2026-11-29, PARTIAL against the original scope** (MFA for Owner/Admin and Auth-account creation for invitees are NOT built; SD-02/SD-13 open; CI never run). Evidence and the full gap list: [docs/phase-1a-release-readiness.md](docs/phase-1a-release-readiness.md); spec: [docs/features/1a-identity-company-fy-audit.md](docs/features/1a-identity-company-fy-audit.md).
 Invitations, role/permission catalogue and role management, MFA for Owner/Admin, company creation via `app.create_company()` (company + Owner membership + seeded roles/groups/voucher types in one transaction), company switcher polish, last-owner rule, audit log infrastructure (DB triggers + app events) and viewer stub, **financial years** (April–March default, overlap exclusion constraint, states `open`/`locked` only — the `closed` state and year-end are Phase 5, Q-005), security headers baseline.
 Exit: auto-generated RLS isolation matrix over every tenant table; role/permission matrix tests; audit capture tests.
 
