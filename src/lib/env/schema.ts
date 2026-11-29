@@ -70,6 +70,27 @@ export function isAuthApiUrl(value: string): boolean {
   }
 }
 
+/** An http(s) origin only (no path, query, fragment or credentials): the public base URL of the application. */
+export function isHttpOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.username === "" &&
+      url.password === "" &&
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === "" &&
+      !value.endsWith("//")
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const INVITATION_DELIVERIES = ["disabled", "capture"] as const;
+export type InvitationDeliverySetting = (typeof INVITATION_DELIVERIES)[number];
+
 const serverSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
   LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
@@ -77,6 +98,17 @@ const serverSchema = z.object({
   AUTH_API_URL: z.string().refine(isAuthApiUrl),
   /** Supabase publishable key (not a secret; sent as the `apikey` header). Needed by hosted projects, not by the local stack. */
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
+  /** How invitations are delivered (D-039). `disabled` (default) sends nothing; `capture` is an in-memory outbox for tests
+   *  and is REFUSED in production. A real provider needs a new adapter AND the owner's approval (D-018). */
+  INVITATION_DELIVERY: z.enum(INVITATION_DELIVERIES).optional(),
+  /** Public base URL of the app, used only to build the one-time invitation link (never taken from request headers). */
+  APP_ORIGIN: z.string().refine(isHttpOrigin).optional(),
+  /** Operational-log retention in days (D-038 rule 7). The application stores no logs: this value is for the log
+   *  platform / drain configuration and is logged once at boot. Audit records are NOT affected (no automatic deletion). */
+  LOG_RETENTION_DAYS: z
+    .string()
+    .regex(/^[1-9][0-9]{0,3}$/)
+    .optional(),
 });
 
 export interface ServerEnv {
@@ -87,6 +119,10 @@ export interface ServerEnv {
   readonly DATABASE_URL: string;
   readonly AUTH_API_URL: string;
   readonly SUPABASE_PUBLISHABLE_KEY: string | undefined;
+  readonly INVITATION_DELIVERY: InvitationDeliverySetting;
+  readonly APP_ORIGIN: string | undefined;
+  /** Operational-log retention in days (1-3650, default 30). Not the retention of the financial audit log (D-038). */
+  readonly LOG_RETENTION_DAYS: number;
 }
 
 export type EnvSource = Readonly<Record<string, string | undefined>>;
@@ -122,9 +158,28 @@ export function parseServerEnv(source: EnvSource): ServerEnv {
     }
   }
   issues.push(...checkPublicEnvNames(source));
+  if (parsed.success) {
+    const d = parsed.data;
+    // Production never uses the test outbox, and a production origin must be https (links are sent to people).
+    if (d.NODE_ENV === "production" && d.INVITATION_DELIVERY === "capture")
+      issues.push({ name: "INVITATION_DELIVERY", problem: "invalid" });
+    if (d.NODE_ENV === "production" && d.APP_ORIGIN !== undefined && !d.APP_ORIGIN.startsWith("https://"))
+      issues.push({ name: "APP_ORIGIN", problem: "invalid" });
+    if (d.LOG_RETENTION_DAYS !== undefined && Number.parseInt(d.LOG_RETENTION_DAYS, 10) > 3650)
+      issues.push({ name: "LOG_RETENTION_DAYS", problem: "invalid" });
+  }
   if (issues.length > 0 || !parsed.success) throw new EnvValidationError(issues);
 
-  const { NODE_ENV, LOG_LEVEL, DATABASE_URL, AUTH_API_URL, SUPABASE_PUBLISHABLE_KEY } = parsed.data;
+  const {
+    NODE_ENV,
+    LOG_LEVEL,
+    DATABASE_URL,
+    AUTH_API_URL,
+    SUPABASE_PUBLISHABLE_KEY,
+    INVITATION_DELIVERY,
+    APP_ORIGIN,
+    LOG_RETENTION_DAYS,
+  } = parsed.data;
   const defaultLevel: LogLevelSetting = NODE_ENV === "production" ? "info" : NODE_ENV === "test" ? "silent" : "debug";
   return Object.freeze({
     NODE_ENV,
@@ -132,5 +187,8 @@ export function parseServerEnv(source: EnvSource): ServerEnv {
     DATABASE_URL,
     AUTH_API_URL,
     SUPABASE_PUBLISHABLE_KEY,
+    INVITATION_DELIVERY: INVITATION_DELIVERY ?? "disabled",
+    APP_ORIGIN,
+    LOG_RETENTION_DAYS: LOG_RETENTION_DAYS === undefined ? 30 : Number.parseInt(LOG_RETENTION_DAYS, 10),
   });
 }

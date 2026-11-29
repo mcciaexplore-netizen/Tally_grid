@@ -3,3 +3,7 @@ export declare const DEMO_USERS: { key: string; email: string; fullName: string 
 export declare const SYSTEM_ROLES: string[];
 export declare const DEMO_MEMBERSHIPS: [string, string, string, string][];
 export declare function seedDemo(): Promise<{ users: Record<string, string>; companies: Record<string, string> }>;
+export declare function ensureAuthUser(
+  user: { key: string; email: string; fullName: string },
+  password: string,
+): Promise<string>;

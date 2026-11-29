@@ -13,7 +13,7 @@ describe("app.create_financial_year (AC-5)", () => {
       const co = await s.company();
       await s.member(co, owner.id, "Owner");
       await s.as(owner.id, co);
-      const [{ id }] = await s.q<{ id: string }>("SELECT app.create_financial_year($1,$2,$3) AS id", [
+      const { id } = await s.one<{ id: string }>("SELECT app.create_financial_year($1,$2,$3) AS id", [
         "  2026-27 ",
         "2026-04-01",
         "2027-03-31",
@@ -145,7 +145,7 @@ describe("app.set_financial_year_status (AC-5)", () => {
     await s.member(co, owner.id, "Owner");
     await s.member(co, admin.id, "Admin");
     await s.as(owner.id, co);
-    const [{ id }] = await s.q<{ id: string }>(
+    const { id } = await s.one<{ id: string }>(
       "SELECT app.create_financial_year('2026-27','2026-04-01','2027-03-31') AS id",
     );
     return { owner, admin, co, id };
@@ -193,7 +193,7 @@ describe("app.set_financial_year_status (AC-5)", () => {
       const other = await s.company();
       await s.member(other, owner.id, "Owner");
       await s.as(owner.id, other);
-      const [{ id: foreign }] = await s.q<{ id: string }>(
+      const { id: foreign } = await s.one<{ id: string }>(
         "SELECT app.create_financial_year('2026-27','2026-04-01','2027-03-31') AS id",
       );
       await s.as(owner.id, co);
@@ -202,7 +202,7 @@ describe("app.set_financial_year_status (AC-5)", () => {
       expect(await s.kg("SELECT app.set_financial_year_status($1,'locked',NULL)", [uuid()])).toBe("kg_not_found");
       expect(await s.kg("SELECT app.set_financial_year_status($1,'locked',NULL)", [foreign])).toBe("kg_not_found");
       await s.admin();
-      const [{ n }] = await s.q<{ n: number }>(
+      const { n } = await s.one<{ n: number }>(
         "SELECT count(*)::int AS n FROM app.audit_log WHERE entity_type='financial_years' AND entity_id = $1",
         [id],
       );

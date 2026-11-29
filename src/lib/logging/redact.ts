@@ -52,6 +52,7 @@ const SENSITIVE_WORDS = new Set([
   "email",
   "phone",
   "mobile",
+  "link", // one-time links (invitations, D-039)
 ]);
 const FINANCIAL_WORDS = new Set([
   "amount",
@@ -107,6 +108,8 @@ const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi;
 const SECRET_QUERY =
   /([?&](?:access_token|refresh_token|id_token|token|apikey|api_key|key|secret|password|code)=)[^&\s]+/gi;
+/** One-time invitation links keep their token in the fragment; mask whatever follows `#t=` (D-039). */
+const INVITE_LINK = /(\/invitations\/accept#t=)[A-Za-z0-9_-]+/g;
 const PAN = /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g;
 const AADHAAR = /\b[2-9][0-9]{3}[ -]?[0-9]{4}[ -]?[0-9]{4}\b/g;
 
@@ -117,6 +120,7 @@ export function scrubString(text: string): string {
     .replace(BEARER, `Bearer ${REDACTED}`)
     .replace(URL_CREDENTIALS, `$1$2:${REDACTED}@`)
     .replace(SECRET_QUERY, `$1${REDACTED}`)
+    .replace(INVITE_LINK, `$1${REDACTED}`)
     .replace(PAN, REDACTED)
     .replace(AADHAAR, REDACTED);
   if (out.length > MAX_STRING) out = `${out.slice(0, MAX_STRING)}...[truncated ${out.length - MAX_STRING} chars]`;

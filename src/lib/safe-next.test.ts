@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_AFTER_SIGN_IN, safeNextPath } from "./safe-next";
+
+const ID = "00000000-0000-4000-8000-00000000a001";
+
+describe("safeNextPath (open-redirect guard)", () => {
+  it.each([
+    "/invitations/accept",
+    "/companies",
+    "/companies/new",
+    `/companies/${ID}`,
+    `/companies/${ID}/members`,
+    `/companies/${ID}/audit`,
+  ])("allows %s", (v) => expect(safeNextPath(v)).toBe(v));
+  it.each([
+    "https://evil.example/companies",
+    "//evil.example",
+    "/\evil.example",
+    "/companies/../../etc",
+    "/companies/x/members",
+    `/companies/${ID}/members/../../..`,
+    `/companies/${ID}/secret`,
+    "/invitations/accept?x=1",
+    "/invitations/accept#t=abc",
+    "javascript:alert(1)",
+    "",
+    "   ",
+    "/login",
+    "/api/health",
+    "/" + "a".repeat(200),
+    null,
+    undefined,
+    42,
+    {},
+    ["/companies"],
+  ])("falls back for %j", (v) => expect(safeNextPath(v)).toBe(DEFAULT_AFTER_SIGN_IN));
+});

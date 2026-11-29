@@ -8,10 +8,11 @@ const INITIAL: LoginState = { error: null };
 const INPUT =
   "border-input bg-background focus-visible:ring-ring block w-full rounded-md border px-3 py-2 text-sm outline-none focus-visible:ring-2";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next: string }) {
   const [state, formAction, pending] = useActionState(signInAction, INITIAL);
   return (
     <form action={formAction} className="space-y-4" noValidate>
+      <input type="hidden" name="next" value={next} />
       <div className="space-y-1">
         <label htmlFor="email" className="text-sm font-medium">
           E-mail address

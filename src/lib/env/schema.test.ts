@@ -25,6 +25,9 @@ describe("parseServerEnv", () => {
       DATABASE_URL: DB_URL,
       AUTH_API_URL: AUTH_URL,
       SUPABASE_PUBLISHABLE_KEY: undefined,
+      INVITATION_DELIVERY: "disabled", // safe default: nothing is sent (D-039)
+      APP_ORIGIN: undefined,
+      LOG_RETENTION_DAYS: 30,
     });
     expect(Object.isFrozen(env)).toBe(true);
   });

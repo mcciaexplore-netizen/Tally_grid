@@ -71,8 +71,8 @@ async function admin(method, route, body) {
   return { status: res.status, json: await res.json().catch(() => ({})) };
 }
 
-/** Create the user (confirmed e-mail) or, if it exists, set its password to the current demo password. */
-async function ensureAuthUser(user, password) {
+/** Create the user (confirmed e-mail) or, if it exists, set its password to the current demo password. LOCAL only. */
+export async function ensureAuthUser(user, password) {
   const created = await admin("POST", "/admin/users", {
     email: user.email,
     password,
@@ -105,13 +105,10 @@ export async function seedDemo() {
         [userIds[u.key], u.email, u.fullName],
       );
     }
-    for (const role of SYSTEM_ROLES) {
-      await db.query(
-        `INSERT INTO app.roles (company_id, name, is_system) VALUES (NULL, $1, true)
-         ON CONFLICT (name) WHERE company_id IS NULL DO NOTHING`,
-        [role],
-      );
-    }
+    // The system role templates (with their permissions) are written by a MIGRATION (SD-03, D-040), never by the seed.
+    const { rows: present } = await db.query("SELECT name FROM app.roles WHERE company_id IS NULL AND is_system");
+    const missing = SYSTEM_ROLES.filter((r) => !present.some((p) => p.name === r));
+    if (missing.length > 0) throw new Error(`system roles missing (${missing.join(", ")}): run pnpm db:setup first`);
     for (const c of DEMO_COMPANIES) {
       await db.query(
         `INSERT INTO app.companies (id, name, legal_name, books_begin_date) VALUES ($1, $2, $3, DATE '2026-04-01')

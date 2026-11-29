@@ -3,6 +3,9 @@
 import { redirect } from "next/navigation";
 import { signInWithPassword } from "@/lib/auth/session.next.server";
 import { provisionUser } from "@/lib/db";
+import { logger } from "@/lib/logger.server";
+import { safeNextPath } from "@/lib/safe-next";
+import { recordUserEvent } from "@/modules/audit";
 
 export interface LoginState {
   error: string | null;
@@ -23,5 +26,11 @@ export async function signInAction(_previous: LoginState, formData: FormData): P
   } catch {
     return FAILED; // e.g. unconfirmed e-mail or an e-mail already bound to another account: never linked
   }
-  redirect("/companies"); // throws NEXT_REDIRECT: deliberately outside the try/catch
+  try {
+    await recordUserEvent(user, "auth.sign_in"); // audit trail (D-041); never blocks signing in
+  } catch {
+    logger.warn("audit.sign_in_event_failed");
+  }
+  // `next` is a hint from the form: only a known in-app path is honoured (open-redirect guard).
+  redirect(safeNextPath(formData.get("next"))); // throws NEXT_REDIRECT: deliberately outside the try/catch
 }

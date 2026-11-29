@@ -11,7 +11,7 @@ describe("app.create_company (AC-1)", () => {
     await scenario(async (s) => {
       const u = await s.user("founder");
       await s.as(u.id);
-      const [{ id }] = await s.q<{ id: string }>("SELECT app.create_company($1,$2,$3,$4) AS id", [
+      const { id } = await s.one<{ id: string }>("SELECT app.create_company($1,$2,$3,$4) AS id", [
         "  Acme Traders  ",
         "Acme Traders Pvt Ltd",
         4,
@@ -41,7 +41,7 @@ describe("app.create_company (AC-1)", () => {
     await scenario(async (s) => {
       const u = await s.user();
       await s.as(u.id);
-      const [{ id }] = await s.q<{ id: string }>("SELECT app.create_company('X', '   ', 4, NULL) AS id");
+      const { id } = await s.one<{ id: string }>("SELECT app.create_company('X', '   ', 4, NULL) AS id");
       await s.admin();
       const [r] = await s.q<{ legal_name: string | null }>("SELECT legal_name FROM app.companies WHERE id = $1", [id]);
       expect(r!.legal_name).toBeNull();
@@ -369,7 +369,7 @@ describe("custom roles (AC-4)", () => {
       await s.member(co, admin.id, "Admin");
       await s.member(co, member.id, "Viewer");
       await s.as(admin.id, co);
-      const [{ id }] = await s.q<{ id: string }>("SELECT app.create_custom_role($1,$2) AS id", [
+      const { id } = await s.one<{ id: string }>("SELECT app.create_custom_role($1,$2) AS id", [
         "  Bookkeeper ",
         ["fy.view", "company.view", "fy.view"].slice(0, 2),
       ]);

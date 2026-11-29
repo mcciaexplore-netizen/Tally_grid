@@ -11,7 +11,7 @@ import {
   SYSTEM_ROLE_NAMES,
   type Permission,
   type SystemRoleName,
-} from "../../src/modules/identity/permissions";
+} from "../../src/lib/permissions";
 import { newToken, scenario, withClient, type Scenario } from "./support/db";
 
 describe("the code catalogue mirrors the database (a drift fails here)", () => {
@@ -186,7 +186,7 @@ describe("every system role x every protected read: visible exactly when the rol
   it.each(cases)("$role reads the $r.what", async ({ role, r }) => {
     await scenario(async (s) => {
       await build(s, role);
-      const [{ n }] = await s.q<{ n: number }>(r.sql);
+      const { n } = await s.one<{ n: number }>(r.sql);
       if (SYSTEM_ROLES[role].includes(r.permission)) expect(n).toBeGreaterThan(0);
       else expect(n).toBe(0);
     });

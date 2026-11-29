@@ -51,7 +51,7 @@ describe("row-change capture (AC-6)", () => {
       await s.admin({ triggers: true });
       await s.c.query("UPDATE app.users SET full_name = 'Changed Name' WHERE id = $1", [u.id]); // excluded column only
       await s.c.query("UPDATE app.users SET is_active = is_active WHERE id = $1", [u.id]);
-      const [{ n }] = await s.q<{ n: number }>(
+      const { n } = await s.one<{ n: number }>(
         "SELECT count(*)::int AS n FROM app.audit_log WHERE entity_type = 'users' AND entity_id = $1",
         [u.id],
       );
@@ -168,7 +168,7 @@ describe("row-change capture (AC-6)", () => {
 describe("append-only (AC-6; INV-05)", () => {
   async function oneRow(s: Awaited<Parameters<Parameters<typeof scenario>[0]>[0]>): Promise<number> {
     await s.admin();
-    const [{ id }] = await s.q<{ id: string }>(
+    const { id } = await s.one<{ id: string }>(
       "INSERT INTO app.audit_log (source, action, entity_type, details) VALUES ('app','test.append',  'test', '{}') RETURNING id",
     );
     return Number(id);

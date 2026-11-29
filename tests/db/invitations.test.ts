@@ -21,7 +21,7 @@ async function invite(s: Scenario, by: { id: string }, co: string, email: string
   const t = newToken();
   const roleId = await s.roleId(role);
   await s.as(by.id, co);
-  const [{ id }] = await s.q<{ id: string }>(CREATE, [email, roleId, t.hash, ttl]);
+  const { id } = await s.one<{ id: string }>(CREATE, [email, roleId, t.hash, ttl]);
   return { ...t, id };
 }
 
@@ -151,7 +151,7 @@ describe("app.accept_invitation (AC-7): one generic refusal for every failure", 
       const invitee = await s.user("invitee");
       const t = await invite(s, admin, co, invitee.email, "Auditor");
       await s.as(invitee.id);
-      const [{ company }] = await s.q<{ company: string }>(ACCEPT, [t.hash]);
+      const { company } = await s.one<{ company: string }>(ACCEPT, [t.hash]);
       expect(company).toBe(co);
       expect(await s.kg(ACCEPT, [t.hash])).toBe("kg_invitation_invalid"); // single use
       await s.as(invitee.id, co);

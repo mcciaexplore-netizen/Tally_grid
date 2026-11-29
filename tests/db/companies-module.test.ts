@@ -56,17 +56,17 @@ describe("getCompanyOverview", () => {
     expect(o).not.toBeNull();
     expect(o!.profile).toMatchObject({ id: f.companyX, baseCurrency: "INR", fyStartMonth: 4, isActive: true });
     expect(o!.profile.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    expect(o!.members.map((m) => `${m.userId}:${m.status}`).sort()).toEqual(
+    expect(o!.members!.map((m) => `${m.userId}:${m.status}`).sort()).toEqual(
       [`${f.userA}:active`, `${f.userB}:invited`].sort(),
     );
-    const alice = o!.members.find((m) => m.userId === f.userA)!;
+    const alice = o!.members!.find((m) => m.userId === f.userA)!;
     expect(alice).toMatchObject({ fullName: "User A", status: "active" });
     expect(alice.email).toMatch(/@example\.test$/);
   });
 
   it("lists members active first, then invited, then suspended", async () => {
     const o = await getCompanyOverview(A, f.companyX);
-    expect(o!.members.map((m) => m.status)).toEqual(["active", "invited"]);
+    expect(o!.members!.map((m) => m.status)).toEqual(["active", "invited"]);
   });
 
   it.each([
@@ -84,7 +84,7 @@ describe("getCompanyOverview", () => {
 
   it("never exposes another tenant's rows, in either direction, whoever asks", async () => {
     const asB = await getCompanyOverview(B, f.companyY);
-    expect(asB!.members.map((m) => m.userId)).toEqual([f.userB]);
+    expect(asB!.members!.map((m) => m.userId)).toEqual([f.userB]);
     const everything = JSON.stringify(asB);
     for (const secret of [f.userA, f.userC, f.companyX, f.companyS, f.roleX]) expect(everything).not.toContain(secret);
   });

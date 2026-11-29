@@ -139,7 +139,7 @@ describe.each(Object.entries(TENANT_TABLES))("isolation of app.%s", (table, entr
     await scenario(async (s) => {
       const w = await world(s);
       await s.as(w.ownerX.id, w.x);
-      const [{ first }] = await s.q<{ first: string }>(
+      const { first } = await s.one<{ first: string }>(
         `SELECT a.attname AS first FROM pg_attribute a
           WHERE a.attrelid = ('app.' || $1)::regclass AND a.attnum > 0 AND NOT a.attisdropped
             AND a.attidentity = '' AND a.attgenerated = '' ORDER BY a.attnum LIMIT 1`,

@@ -13,10 +13,15 @@ export default async function CompaniesPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Your companies</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Your companies</h1>
+        <Link href="/companies/new" className="text-sm underline underline-offset-4">
+          New company
+        </Link>
+      </div>
       {companies.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          You are not an active member of any company yet. Ask a company owner to invite you.
+          You are not an active member of any company yet. Create one, or ask a company owner to invite you.
         </p>
       ) : (
         <ul className="divide-y rounded-md border" aria-label="Companies">

@@ -7,7 +7,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { localConnection } from "../../../scripts/db/lib.mjs";
-import { PERMISSIONS } from "../../../src/modules/identity/permissions";
+import { PERMISSIONS } from "../../../src/lib/permissions";
 
 export type TestRole = "runtime" | "owner" | "admin";
 const ROLE_NAME: Record<TestRole, "app_runtime" | "app_owner" | "supabase_admin"> = {
@@ -147,11 +147,11 @@ export async function createFixture(): Promise<Fixture> {
         f.roleX,
         f.companyX,
         `Clerk X ${tag}`,
-        ["company.view"],
+        ["company.view", "members.view"],
         f.roleY,
         f.companyY,
         `Clerk Y ${tag}`,
-        ["company.view"],
+        ["company.view", "members.view"],
       ],
     );
     const m = (company: string, user: string, role: string, status: string) =>
@@ -217,6 +217,8 @@ export interface Scenario {
   customRole(companyId: string, name: string, permissions: string[]): Promise<string>;
   roleId(systemName: string): Promise<string>;
   q<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  /** Exactly the first row (throws when there is none). */
+  one<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T>;
   /** Attempt a statement in a savepoint: "OK", or the kg_* token / SQLSTATE of the failure. */
   kg(sql: string, params?: unknown[]): Promise<string>;
 }
@@ -283,6 +285,11 @@ export async function scenario<T>(fn: (s: Scenario) => Promise<T>): Promise<T> {
     },
     async q(sql, params = []) {
       return (await c.query(sql, params)).rows;
+    },
+    async one(sql, params = []) {
+      const rows = (await c.query(sql, params)).rows;
+      if (rows.length === 0) throw new Error(`expected a row from: ${sql.slice(0, 60)}`);
+      return rows[0];
     },
     async kg(sql, params = []) {
       await c.query("SAVEPOINT s");
