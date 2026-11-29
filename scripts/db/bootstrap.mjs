@@ -70,6 +70,15 @@ async function main() {
       await client.query("GRANT app_definer TO app_owner WITH INHERIT FALSE, SET TRUE");
     }
 
+    // btree_gist makes the financial-year overlap exclusion constraint possible (uuid equality inside a GiST index).
+    // It is created HERE, by the platform admin, and not by a migration: installing an extension is a trust decision
+    // (SD-13) and must not depend on the migration role being able to use a platform loophole. `btree_gist` is a
+    // trusted, data-type-support extension (no functions that reach outside the database).
+    // (The platform image already has schema `extensions`; a freshly created database, such as the migration
+    // rebuild test's throwaway one, does not.)
+    await client.query("CREATE SCHEMA IF NOT EXISTS extensions");
+    await client.query("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions");
+
     // Runtime guard rails: a runaway or stuck statement cannot hold the pool forever.
     await client.query("ALTER ROLE app_runtime SET statement_timeout = '15s'");
     await client.query("ALTER ROLE app_runtime SET lock_timeout = '5s'");

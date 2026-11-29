@@ -28,12 +28,20 @@ async function unprotectedTables(c: pg.Client): Promise<string[]> {
 }
 
 describe("row-level security is enabled and forced on every application table", () => {
-  it("lists the expected Phase 0B tables (a new table must be reviewed and added here)", async () => {
+  it("lists the expected tables (a new table must be reviewed, added here AND to the isolation matrix)", async () => {
     const { rows } = await admin.query<{ relname: string }>(
       `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'app' AND c.relkind IN ('r','p','v','m','f') ORDER BY 1`,
     );
-    expect(rows.map((r) => r.relname)).toEqual(["companies", "memberships", "roles", "users"]);
+    expect(rows.map((r) => r.relname)).toEqual([
+      "audit_log",
+      "companies",
+      "financial_years",
+      "invitations",
+      "memberships",
+      "roles",
+      "users",
+    ]);
   });
 
   it("every table has ENABLE + FORCE row level security and at least one policy", async () => {
@@ -57,18 +65,21 @@ describe("row-level security is enabled and forced on every application table", 
     const { rows } = await admin.query<{ tablename: string; policyname: string; roles: string[] }>(
       "SELECT tablename, policyname, roles::text[] AS roles FROM pg_policies WHERE schemaname = 'app' ORDER BY 1, 2",
     );
-    expect(rows.length).toBe(9);
+    expect(rows.length).toBe(28);
     for (const r of rows) {
-      const expected = r.policyname === "memberships_definer_read" ? ["app_definer"] : ["app_runtime"];
+      const expected = /_definer(_|$)/.test(r.policyname) ? ["app_definer"] : ["app_runtime"];
       expect(r.roles, `${r.tablename}.${r.policyname}`).toEqual(expected);
     }
   });
 
-  it("policies are SELECT-only for companies, memberships and roles (writes only via reviewed functions later)", async () => {
-    const { rows } = await admin.query<{ tablename: string; cmd: string }>(
-      `SELECT tablename, cmd FROM pg_policies WHERE schemaname = 'app' AND tablename IN ('companies','memberships','roles') ORDER BY 1`,
+  it("the application role's policies are SELECT-only everywhere except the user's own row (writes only via reviewed definer functions)", async () => {
+    const { rows } = await admin.query<{ tablename: string; policyname: string; cmd: string }>(
+      `SELECT tablename, policyname, cmd FROM pg_policies WHERE schemaname = 'app' AND roles = '{app_runtime}' AND cmd <> 'SELECT' ORDER BY 1, 2`,
     );
-    expect(rows.every((r) => r.cmd === "SELECT")).toBe(true);
+    expect(rows.map((r) => `${r.tablename}.${r.policyname}`)).toEqual([
+      "users.users_insert_self",
+      "users.users_update_self",
+    ]);
   });
 
   it("the policy set is exactly the reviewed one (a changed or added policy fails until reviewed)", async () => {
@@ -76,11 +87,30 @@ describe("row-level security is enabled and forced on every application table", 
       "SELECT tablename || '.' || policyname || ':' || cmd AS p FROM pg_policies WHERE schemaname = 'app' ORDER BY 1",
     );
     expect(rows.map((r) => r.p)).toEqual([
+      "audit_log.audit_log_insert_definer:INSERT",
+      "audit_log.audit_log_select_company:SELECT",
+      "companies.companies_definer_insert:INSERT",
+      "companies.companies_definer_select:SELECT",
+      "companies.companies_definer_update:UPDATE",
       "companies.companies_select_member:SELECT",
+      "financial_years.financial_years_definer_insert:INSERT",
+      "financial_years.financial_years_definer_select:SELECT",
+      "financial_years.financial_years_definer_update:UPDATE",
+      "financial_years.financial_years_select_company:SELECT",
+      "invitations.invitations_definer_insert:INSERT",
+      "invitations.invitations_definer_select:SELECT",
+      "invitations.invitations_definer_update:UPDATE",
+      "invitations.invitations_select_company:SELECT",
+      "memberships.memberships_definer_insert:INSERT",
       "memberships.memberships_definer_read:SELECT",
+      "memberships.memberships_definer_update:UPDATE",
       "memberships.memberships_select_company:SELECT",
       "memberships.memberships_select_own:SELECT",
+      "roles.roles_definer_insert:INSERT",
+      "roles.roles_definer_read:SELECT",
+      "roles.roles_definer_update:UPDATE",
       "roles.roles_select_scoped:SELECT",
+      "users.users_definer_read:SELECT",
       "users.users_insert_self:INSERT",
       "users.users_select_company_members:SELECT",
       "users.users_select_self:SELECT",

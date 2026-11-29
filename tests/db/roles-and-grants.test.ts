@@ -17,7 +17,33 @@ afterAll(async () => {
 const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
   (await admin.query(sql, params)).rows as T[];
 
-const TABLES = ["companies", "memberships", "roles", "users"];
+const TABLES = ["audit_log", "companies", "financial_years", "invitations", "memberships", "roles", "users"];
+
+/** The reviewed SECURITY DEFINER functions (SD-04). A new one fails the review gate below until it is added HERE
+ *  after the same review (owner app_definer, empty search_path, no dynamic SQL, EXECUTE only where listed). */
+const DEFINER_FUNCTIONS = [
+  "accept_invitation",
+  "audit_capture",
+  "change_member_role",
+  "create_company",
+  "create_custom_role",
+  "create_financial_year",
+  "create_invitation",
+  "has_permission",
+  "is_member",
+  "record_audit_event",
+  "revoke_invitation",
+  "set_financial_year_status",
+  "set_member_status",
+  "update_company_profile",
+  "update_custom_role",
+];
+/** Read-only definer functions (no data change allowed in their source). */
+const READ_ONLY_DEFINER_FUNCTIONS = ["has_permission", "is_member"];
+/** Functions the application role may call. */
+const RUNTIME_FUNCTIONS = DEFINER_FUNCTIONS.filter((f) => f !== "audit_capture")
+  .concat(["current_company_id", "current_user_id"])
+  .sort();
 const TABLE_PRIVS = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
 
 describe("role attributes", () => {
@@ -69,13 +95,14 @@ describe("role attributes", () => {
     expect(owned).toEqual([]);
   });
 
-  it("every object in schemas app and app_meta is owned by app_owner (the ONE reviewed exception: is_member, owned by app_definer)", async () => {
+  it("every object in schemas app and app_meta is owned by app_owner (the reviewed exception: the SECURITY DEFINER functions, owned by app_definer)", async () => {
     const wrong = await q(
       `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname IN ('app','app_meta') AND c.relowner <> 'app_owner'::regrole
        UNION ALL SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname IN ('app','app_meta') AND p.proowner <> 'app_owner'::regrole AND p.proname <> 'is_member'
+        WHERE n.nspname IN ('app','app_meta') AND p.proowner <> 'app_owner'::regrole AND NOT (p.proname = ANY($1))
        UNION ALL SELECT n.nspname FROM pg_namespace n WHERE n.nspname IN ('app','app_meta') AND n.nspowner <> 'app_owner'::regrole`,
+      [DEFINER_FUNCTIONS],
     );
     expect(wrong).toEqual([]);
   });
@@ -98,6 +125,13 @@ describe("app_runtime cannot change the schema or escalate (DDL / role / session
       "CREATE OR REPLACE FUNCTION app.current_user_id() RETURNS uuid LANGUAGE sql AS 'select null::uuid'",
     ],
     ["make a function SECURITY DEFINER", "ALTER FUNCTION app.is_member(uuid) SECURITY DEFINER"],
+    ["call a trigger function directly", "SELECT app.audit_capture()"],
+    [
+      "write the audit log directly",
+      "INSERT INTO app.audit_log (source, action, entity_type) VALUES ('app', 'a.b', 'x')",
+    ],
+    ["call an internal helper", "SELECT app.assert_actor('company.view')"],
+    ["grant itself a permission", "UPDATE app.roles SET permissions = ARRAY['fy.unlock']"],
     [
       "create a trigger",
       "CREATE TRIGGER evil BEFORE INSERT ON app.users FOR EACH ROW EXECUTE FUNCTION app.memberships_check_role_scope()",
@@ -148,7 +182,8 @@ describe("KNOWN GAP SD-13: the Supabase image lets any login role create 'privil
 
   it("no extension is installed in the database by the application (the installed set is the platform's)", async () => {
     const names = (await q<{ extname: string }>("SELECT extname FROM pg_extension ORDER BY 1")).map((r) => r.extname);
-    expect(names).toEqual(["pg_stat_statements", "pgcrypto", "plpgsql", "supabase_vault", "uuid-ossp"]);
+    // btree_gist is the one extension WE add (bootstrap, as the platform admin, for the financial-year overlap constraint).
+    expect(names).toEqual(["btree_gist", "pg_stat_statements", "pgcrypto", "plpgsql", "supabase_vault", "uuid-ossp"]);
   });
 });
 
@@ -161,12 +196,26 @@ describe("least-privilege matrix for app_runtime (SD-05)", () => {
       );
       granted[t] = TABLE_PRIVS.filter((p) => row![p]);
     }
+    // Everything is read-only for the application role except the user's own row at first sign-in (SD-05).
     expect(granted).toEqual({
+      audit_log: ["SELECT"],
       companies: ["SELECT"],
+      financial_years: ["SELECT"],
+      invitations: [], // column-level SELECT only (token_hash excluded), pinned below
       memberships: ["SELECT"],
       roles: ["SELECT"],
       users: ["SELECT", "INSERT"],
     });
+  });
+
+  it("may SELECT every column of invitations EXCEPT token_hash (the hash is the redemption credential)", async () => {
+    const rows = await q<{ column_name: string; can: boolean }>(
+      `SELECT a.attname AS column_name, has_column_privilege('app_runtime', c.oid, a.attnum, 'SELECT') AS can
+         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+        WHERE c.oid = 'app.invitations'::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY 1`,
+    );
+    expect(rows.filter((r) => !r.can).map((r) => r.column_name)).toEqual(["token_hash"]);
+    expect(rows.filter((r) => r.can).length).toBe(rows.length - 1);
   });
 
   it("may UPDATE only users.full_name (no column of any other table, not even users.email)", async () => {
@@ -181,10 +230,14 @@ describe("least-privilege matrix for app_runtime (SD-05)", () => {
   });
 
   it("has no sequence privileges (all keys are uuid) and USAGE on schema app only", async () => {
-    const seq = await q(
+    const seq = await q<{ relname: string }>(
       `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='app' AND c.relkind='S'`,
     );
-    expect(seq).toEqual([]);
+    expect(seq).toEqual([{ relname: "audit_log_id_seq" }]); // the audit log's identity column, nothing else
+    const [sp] = await q<{ p: boolean }>(
+      "SELECT has_sequence_privilege('app_runtime','app.audit_log_id_seq','USAGE') OR has_sequence_privilege('app_runtime','app.audit_log_id_seq','SELECT') OR has_sequence_privilege('app_runtime','app.audit_log_id_seq','UPDATE') AS p",
+    );
+    expect(sp!.p).toBe(false);
     const [s] = await q<Record<string, boolean>>(
       `SELECT has_schema_privilege('app_runtime','app','USAGE') app_usage,
               has_schema_privilege('app_runtime','app','CREATE') app_create,
@@ -201,12 +254,12 @@ describe("least-privilege matrix for app_runtime (SD-05)", () => {
     });
   });
 
-  it("may execute only the three context functions (and the trigger function is not callable)", async () => {
+  it("may execute only the context functions and the reviewed write/read functions (trigger functions and internal helpers are not callable)", async () => {
     const rows = await q<{ proname: string }>(
       `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'app' AND has_function_privilege('app_runtime', p.oid, 'EXECUTE') ORDER BY 1`,
     );
-    expect(rows.map((r) => r.proname)).toEqual(["current_company_id", "current_user_id", "is_member"]);
+    expect(rows.map((r) => r.proname)).toEqual(RUNTIME_FUNCTIONS);
   });
 });
 
@@ -237,13 +290,28 @@ describe("nothing is exposed to Supabase API roles or PUBLIC (D-004, SD-06)", ()
     expect(r).toEqual({ a: false, m: false, u: false, p: false });
   });
 
-  it("only app_owner and app_runtime hold privileges on the application tables, plus app_definer's SELECT on memberships (relacl check)", async () => {
+  it("only app_owner, app_runtime and (for exactly the reviewed privileges) app_definer hold privileges on the application tables (relacl check)", async () => {
     const rows = await q<{ relname: string; grantee: string; privilege_type: string }>(
       `SELECT c.relname, a.grantee::regrole::text AS grantee, a.privilege_type
          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace, LATERAL aclexplode(c.relacl) a
-        WHERE n.nspname IN ('app','app_meta') AND c.relkind='r' AND a.grantee NOT IN ('app_owner'::regrole, 'app_runtime'::regrole)`,
+        WHERE n.nspname IN ('app','app_meta') AND c.relkind='r' AND a.grantee NOT IN ('app_owner'::regrole, 'app_runtime'::regrole)
+        ORDER BY 1, 2, 3`,
     );
-    expect(rows).toEqual([{ relname: "memberships", grantee: "app_definer", privilege_type: "SELECT" }]);
+    const byTable: Record<string, string[]> = {};
+    for (const r of rows) {
+      expect(r.grantee).toBe("app_definer");
+      (byTable[r.relname] ??= []).push(r.privilege_type);
+    }
+    // Table-level privileges of the definer role: exactly what its reviewed functions need, never DELETE/TRUNCATE.
+    expect(byTable).toEqual({
+      audit_log: ["INSERT"],
+      companies: ["INSERT", "SELECT"],
+      financial_years: ["INSERT", "SELECT"],
+      invitations: ["INSERT", "SELECT"],
+      memberships: ["INSERT", "SELECT"],
+      roles: ["INSERT", "SELECT"],
+      users: ["SELECT"],
+    });
   });
 });
 
@@ -299,33 +367,47 @@ describe("Supabase Auth data is out of reach of the application role (SD-09)", (
 });
 
 describe("SECURITY DEFINER review gate (SD-04)", () => {
-  it("the SECURITY DEFINER allowlist is exactly [is_member]; adding another fails this test until it is reviewed", async () => {
+  it("the SECURITY DEFINER allowlist is exactly the reviewed set; adding another fails this test until it is reviewed", async () => {
     const rows = await q<{ proname: string }>(
       `SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname IN ('app','app_meta') AND p.prosecdef ORDER BY 1`,
     );
-    // Phase 1A adds app.create_company(): it must be added here with the same review as is_member below
-    // (dedicated NOLOGIN owner, empty search_path, EXECUTE only for app_runtime, no dynamic SQL).
-    expect(rows.map((r) => r.proname)).toEqual(["is_member"]);
+    expect(rows.map((r) => r.proname)).toEqual(DEFINER_FUNCTIONS);
   });
 
-  it("is_member's review checklist: owner, search_path, ACL, read-only, no dynamic SQL, boolean result, no identity parameter", async () => {
-    const [f] = await q<{ owner: string; acl: string; config: string[]; src: string; ret: string; args: string }>(
-      `SELECT p.proowner::regrole::text AS owner, p.proacl::text AS acl, p.proconfig AS config, p.prosrc AS src,
-              format_type(p.prorettype, NULL) AS ret, pg_get_function_arguments(p.oid) AS args
-         FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND p.proname = 'is_member'`,
+  it("review checklist for EVERY definer function: owner, search_path, ACL, no dynamic SQL, schema-qualified, no identity parameter", async () => {
+    const fns = await q<{ name: string; owner: string; acl: string; config: string[]; src: string; args: string }>(
+      `SELECT p.proname AS name, p.proowner::regrole::text AS owner, p.proacl::text AS acl, p.proconfig AS config,
+              p.prosrc AS src, pg_get_function_arguments(p.oid) AS args
+         FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace AND p.prosecdef ORDER BY 1`,
     );
-    expect(f!.owner).toBe("app_definer");
-    expect(f!.config).toEqual(['search_path=""']);
-    expect(f!.acl).toBe("{app_definer=X/app_definer,app_runtime=X/app_definer}"); // nothing for PUBLIC / anon / authenticated
-    expect(f!.ret).toBe("boolean");
-    expect(f!.args).toBe("p_company_id uuid"); // the only argument is the company; identity comes from the context
-    expect(f!.src).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE|EXECUTE|CREATE|ALTER|DROP|GRANT)\b/i);
-    // everything it touches is schema-qualified, so a hostile search_path cannot redirect it
-    expect(f!.src).not.toMatch(/FROM\s+(?!"app"\.)/i);
+    expect(fns.map((f) => f.name)).toEqual(DEFINER_FUNCTIONS);
+    for (const f of fns) {
+      expect(f.owner, f.name).toBe("app_definer");
+      expect(f.config, f.name).toEqual(['search_path=""']);
+      // The ACL: the owner, plus the application role (callable functions) or the migration role (the trigger
+      // function, so later migrations can attach it). Nothing for PUBLIC, anon, authenticated or service_role.
+      const expected =
+        f.name === "audit_capture"
+          ? "{app_definer=X/app_definer,app_owner=X/app_definer}"
+          : "{app_definer=X/app_definer,app_runtime=X/app_definer}";
+      expect(f.acl, f.name).toBe(expected);
+      expect(f.src, `${f.name}: no dynamic SQL`).not.toMatch(/\bEXECUTE\b/i);
+      expect(f.src, `${f.name}: every FROM/JOIN is schema-qualified`).not.toMatch(/\b(FROM|JOIN)\s+(?!"app"\.)/i);
+      expect(f.src, `${f.name}: every write is schema-qualified`).not.toMatch(
+        /\b(INSERT\s+INTO|DELETE\s+FROM)\s+(?!"app"\.)|(?<!FOR\s)\bUPDATE\s+(?!"app"\.)/i,
+      );
+      expect(f.args, `${f.name}: identity comes from the context, not a parameter`).not.toMatch(
+        /actor|current_user|acting/i,
+      );
+    }
+    for (const name of READ_ONLY_DEFINER_FUNCTIONS) {
+      const f = fns.find((x) => x.name === name)!;
+      expect(f.src, `${name} is read-only`).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE|CREATE|ALTER|DROP|GRANT)\b/i);
+    }
   });
 
-  it("app_definer is NOLOGIN, has no password, owns exactly one object, and can read nothing but memberships", async () => {
+  it("app_definer is NOLOGIN, has no password, owns exactly the reviewed functions, and holds only the reviewed privileges", async () => {
     const [r] = await q<{ canlogin: boolean; pw: string | null; bypass: boolean; sup: boolean }>(
       "SELECT rolcanlogin AS canlogin, rolpassword AS pw, rolbypassrls AS bypass, rolsuper AS sup FROM pg_authid WHERE rolname = 'app_definer'",
     );
@@ -333,27 +415,53 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
     const owned = await q<{ name: string }>(
       `SELECT proname AS name FROM pg_proc WHERE proowner = 'app_definer'::regrole UNION ALL
        SELECT relname FROM pg_class WHERE relowner = 'app_definer'::regrole UNION ALL
-       SELECT nspname FROM pg_namespace WHERE nspowner = 'app_definer'::regrole`,
+       SELECT nspname FROM pg_namespace WHERE nspowner = 'app_definer'::regrole ORDER BY 1`,
     );
-    expect(owned).toEqual([{ name: "is_member" }]);
+    expect(owned.map((o) => o.name)).toEqual(DEFINER_FUNCTIONS);
     const [t] = await q<Record<string, boolean>>(
-      `SELECT has_table_privilege('app_definer','app.memberships','SELECT') AS memberships,
-              has_table_privilege('app_definer','app.users','SELECT') AS users,
-              has_table_privilege('app_definer','app.companies','SELECT') AS companies,
-              has_table_privilege('app_definer','app.roles','SELECT') AS roles,
-              has_table_privilege('app_definer','app.memberships','INSERT,UPDATE,DELETE,TRUNCATE') AS writes,
+      `SELECT has_table_privilege('app_definer','app.memberships','DELETE,TRUNCATE') AS memberships_destroy,
+              has_table_privilege('app_definer','app.audit_log','SELECT,UPDATE,DELETE,TRUNCATE') AS audit_other,
+              has_table_privilege('app_definer','app.roles','DELETE,TRUNCATE') AS roles_destroy,
+              has_table_privilege('app_definer','app.financial_years','DELETE,TRUNCATE') AS fy_destroy,
+              has_table_privilege('app_definer','app.invitations','DELETE,TRUNCATE') AS inv_destroy,
+              has_table_privilege('app_definer','app.users','INSERT,UPDATE,DELETE,TRUNCATE') AS users_write,
               has_schema_privilege('app_definer','app','CREATE') AS can_create,
               has_schema_privilege('app_definer','auth','USAGE') AS auth`,
     );
     expect(t).toEqual({
-      memberships: true,
-      users: false,
-      companies: false,
-      roles: false,
-      writes: false,
+      memberships_destroy: false,
+      audit_other: false,
+      roles_destroy: false,
+      fy_destroy: false,
+      inv_destroy: false,
+      users_write: false,
       can_create: false,
       auth: false,
     });
+    // Column-level UPDATE: only these columns, nothing else (dates and labels of a financial year are immutable).
+    const cols = await q<{ t: string; c: string }>(
+      `SELECT c.relname AS t, a.attname AS c
+         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'app' AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+          AND has_column_privilege('app_definer', c.oid, a.attnum, 'UPDATE') ORDER BY 1, 2`,
+    );
+    expect(cols).toEqual([
+      { t: "companies", c: "legal_name" },
+      { t: "companies", c: "name" },
+      { t: "financial_years", c: "status" },
+      { t: "financial_years", c: "status_changed_at" },
+      { t: "financial_years", c: "status_changed_by" },
+      { t: "financial_years", c: "status_reason" },
+      { t: "invitations", c: "accepted_at" },
+      { t: "invitations", c: "accepted_by" },
+      { t: "invitations", c: "revoked_at" },
+      { t: "invitations", c: "revoked_by" },
+      { t: "invitations", c: "status" },
+      { t: "memberships", c: "role_id" },
+      { t: "memberships", c: "status" },
+      { t: "roles", c: "name" },
+      { t: "roles", c: "permissions" },
+    ]);
   });
 
   it("nobody can connect as app_definer (NOLOGIN, no password)", async () => {

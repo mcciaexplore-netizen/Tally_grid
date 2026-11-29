@@ -1,7 +1,9 @@
-// Khata Grid - Prisma schema (queue item Q4). Mirrors the tables for typing; Prisma Migrate applies the SQL in
-// prisma/migrations. Everything Prisma cannot model (CHECK constraints, triggers, RLS, grants, functions,
-// domains) is hand-written SQL inside those migration files (D-003). Phase 0B tables only: users, companies,
-// roles, memberships (D-023). Money columns, when they arrive, use the `app.money_amount` domain (docs/money.md).
+// Khata Grid - Prisma schema. Mirrors the tables for typing; Prisma Migrate applies the SQL in prisma/migrations.
+// Everything Prisma cannot model (CHECK constraints, exclusion constraints, triggers, RLS, grants, functions,
+// domains) is hand-written SQL inside those migration files (D-003). Tables: users, companies, roles, memberships
+// (Phase 0B, D-023); audit_log, financial_years, invitations (Phase 1A, D-039..D-042). The application never
+// writes these through Prisma models: writes are SECURITY DEFINER functions called with tagged raw SQL (D-040).
+// Money columns, when they arrive, use the `app.money_amount` domain (docs/money.md).
 
 generator client {
   provider = "prisma-client"
@@ -39,6 +41,8 @@ model Company {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   roles          Role[]
   memberships    Membership[]
+  financialYears FinancialYear[]
+  invitations    Invitation[]
 
   @@map("companies")
   @@schema("app")
@@ -50,9 +54,12 @@ model Role {
   companyId   String?      @map("company_id") @db.Uuid
   name        String
   isSystem    Boolean      @default(false) @map("is_system")
+  /// Permission codes from app.permission_catalogue() (CHECK roles_permissions_valid).
+  permissions String[]     @default([])
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   company     Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   memberships Membership[]
+  invitations Invitation[]
 
   @@unique([companyId, name])
   @@map("roles")
@@ -75,5 +82,73 @@ model Membership {
   @@unique([companyId, userId])
   @@index([userId])
   @@map("memberships")
+  @@schema("app")
+}
+
+/// Append-only (triggers reject UPDATE/DELETE/TRUNCATE). No foreign key on purpose (D-041).
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  occurredAt  DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz(6)
+  companyId   String?  @map("company_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  dbRole      String   @default(dbgenerated("SESSION_USER")) @map("db_role")
+  /// trigger | app
+  source      String
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  before      Json?
+  after       Json?
+  details     Json?
+
+  @@index([companyId, id(sort: Desc)])
+  @@index([companyId, entityType, entityId, id(sort: Desc)], map: "audit_log_company_entity_idx")
+  @@map("audit_log")
+  @@schema("app")
+}
+
+/// States open | locked only (Q-005 owns `closed`). Overlap is excluded by a GiST constraint (INV-08, D-042).
+model FinancialYear {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  label           String
+  startDate       DateTime  @map("start_date") @db.Date
+  endDate         DateTime  @map("end_date") @db.Date
+  /// open | locked (CHECK financial_years_status_valid)
+  status          String    @default("open")
+  statusReason    String?   @map("status_reason")
+  statusChangedAt DateTime? @map("status_changed_at") @db.Timestamptz(6)
+  statusChangedBy String?   @map("status_changed_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy       String?   @map("created_by") @db.Uuid
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, label])
+  @@map("financial_years")
+  @@schema("app")
+}
+
+/// The token is never stored, only its SHA-256 (D-039).
+model Invitation {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  email      String
+  roleId     String    @map("role_id") @db.Uuid
+  tokenHash  Bytes     @unique @map("token_hash")
+  /// pending | accepted | revoked (CHECK invitations_status_valid)
+  status     String    @default("pending")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  invitedBy  String?   @map("invited_by") @db.Uuid
+  createdAt  DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  acceptedBy String?   @map("accepted_by") @db.Uuid
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy  String?   @map("revoked_by") @db.Uuid
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  role       Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status])
+  @@map("invitations")
   @@schema("app")
 }
