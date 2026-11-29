@@ -1,0 +1,190 @@
+/**
+ * Auto-generated tenant-isolation matrix (AC-8; INV-06; roadmap 1A exit). For EVERY tenant table in schema `app`
+ * the matrix proves, as app_runtime with each kind of context:
+ *   - a member of company X sees X's rows and never Y's;
+ *   - a member of Y, with a FORGED context for X, sees nothing of X;
+ *   - a signed-in non-member with context X sees nothing of X;
+ *   - no company context, or no user context, shows nothing company-scoped;
+ *   - no write is possible except through the reviewed functions (INSERT/UPDATE/DELETE/TRUNCATE all refused).
+ * A new tenant table fails the first test until it is registered here, so isolation cannot be forgotten.
+ * Guardrail reminder (SD-02): this proves the policies and grants against application MISTAKES; it is not a claim
+ * about a compromised application (see adversarial.test.ts).
+ */
+import { describe, expect, it } from "vitest";
+import { newToken, scenario, withClient, type Scenario } from "./support/db";
+
+interface Entry {
+  /** The column that carries the tenant. */
+  col: "company_id" | "id";
+  /** Rows an Owner of the company sees with NO company context (user-scoped policies only). */
+  userScopedRows: number;
+  seed(s: Scenario, company: string, owner: string): Promise<void>;
+}
+
+const TENANT_TABLES: Record<string, Entry> = {
+  companies: { col: "id", userScopedRows: 1, seed: async () => undefined }, // created by s.company()
+  memberships: { col: "company_id", userScopedRows: 1, seed: async () => undefined }, // created by s.member()
+  roles: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => void (await s.customRole(co, "Matrix Role", ["company.view"])),
+  },
+  financial_years: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await s.c.query(
+        "INSERT INTO app.financial_years (company_id, label, start_date, end_date) VALUES ($1,'m','2026-04-01','2027-03-31')",
+        [co],
+      );
+    },
+  },
+  invitations: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co, owner) => {
+      await s.admin();
+      await s.c.query(
+        "INSERT INTO app.invitations (company_id, email, role_id, token_hash, expires_at, invited_by) VALUES ($1,'m@example.test',(SELECT id FROM app.roles WHERE company_id IS NULL AND name='Viewer'),$2, now() + interval '1 day', $3)",
+        [co, newToken().hash, owner],
+      );
+    },
+  },
+  audit_log: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await s.c.query(
+        "INSERT INTO app.audit_log (company_id, source, action, entity_type, details) VALUES ($1,'app','matrix.seed','t','{}')",
+        [co],
+      );
+    },
+  },
+};
+
+describe("the registry covers every tenant table", () => {
+  it("every table in schema app with a company_id column (or `companies`) is registered; `users` is the one user-scoped table", async () => {
+    await withClient("admin", async (c) => {
+      const { rows } = await c.query<{ relname: string }>(
+        `SELECT DISTINCT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'company_id' AND NOT a.attisdropped
+          WHERE n.nspname = 'app' AND c.relkind = 'r' AND (a.attname IS NOT NULL OR c.relname = 'companies') ORDER BY 1`,
+      );
+      expect(rows.map((r) => r.relname)).toEqual(Object.keys(TENANT_TABLES).sort());
+      const { rows: all } = await c.query<{ relname: string }>(
+        "SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'app'::regnamespace AND c.relkind = 'r' ORDER BY 1",
+      );
+      expect(all.map((r) => r.relname).filter((t) => !(t in TENANT_TABLES))).toEqual(["users"]);
+    });
+  });
+});
+
+async function world(s: Scenario) {
+  const [ownerX, ownerY, plain] = [await s.user("ownerX"), await s.user("ownerY"), await s.user("plain")];
+  const [x, y] = [await s.company("X"), await s.company("Y")];
+  await s.member(x, ownerX.id, "Owner");
+  await s.member(y, ownerY.id, "Owner");
+  for (const t of Object.values(TENANT_TABLES)) {
+    await t.seed(s, x, ownerX.id);
+    await t.seed(s, y, ownerY.id);
+  }
+  return { ownerX, ownerY, plain, x, y };
+}
+
+const count = async (s: Scenario, table: string, col: string, company: string): Promise<number> =>
+  (await s.q<{ n: number }>(`SELECT count(*)::int AS n FROM app.${table} WHERE ${col} = $1`, [company]))[0]!.n;
+
+describe.each(Object.entries(TENANT_TABLES))("isolation of app.%s", (table, entry) => {
+  it("a member of X sees X and never Y (all the rows of X; none of Y)", async () => {
+    await scenario(async (s) => {
+      const w = await world(s);
+      await s.as(w.ownerX.id, w.x);
+      expect(await count(s, table, entry.col, w.x)).toBeGreaterThan(0);
+      expect(await count(s, table, entry.col, w.y)).toBe(0);
+      const all = await s.q<{ n: number }>(
+        `SELECT count(*)::int AS n FROM app.${table} WHERE ${entry.col} IS DISTINCT FROM $1 AND ${entry.col} IS NOT NULL`,
+        [w.x],
+      );
+      expect(all[0]!.n).toBe(0); // no row of ANY other company is visible, not just Y
+    });
+  });
+
+  it("a member of Y with a FORGED context for X sees nothing of X; a signed-in non-member with context X sees nothing", async () => {
+    await scenario(async (s) => {
+      const w = await world(s);
+      await s.as(w.ownerY.id, w.x);
+      expect(await count(s, table, entry.col, w.x)).toBe(0);
+      await s.as(w.plain.id, w.x);
+      expect(await count(s, table, entry.col, w.x)).toBe(0);
+      expect(await count(s, table, entry.col, w.y)).toBe(0);
+    });
+  });
+
+  it("without a company context only the user-scoped rows (if any) are visible; without a user nothing is", async () => {
+    await scenario(async (s) => {
+      const w = await world(s);
+      await s.as(w.ownerX.id);
+      expect(await count(s, table, entry.col, w.x)).toBe(entry.userScopedRows);
+      expect(await count(s, table, entry.col, w.y)).toBe(0);
+      await s.as(undefined, w.x);
+      expect(await count(s, table, entry.col, w.x)).toBe(0);
+      await s.as(undefined);
+      expect(await count(s, table, entry.col, w.x)).toBe(0);
+    });
+  });
+
+  it("no direct write of any kind (INSERT, UPDATE, DELETE, TRUNCATE) is possible, even for an Owner in the right company", async () => {
+    await scenario(async (s) => {
+      const w = await world(s);
+      await s.as(w.ownerX.id, w.x);
+      const [{ first }] = await s.q<{ first: string }>(
+        `SELECT a.attname AS first FROM pg_attribute a
+          WHERE a.attrelid = ('app.' || $1)::regclass AND a.attnum > 0 AND NOT a.attisdropped
+            AND a.attidentity = '' AND a.attgenerated = '' ORDER BY a.attnum LIMIT 1`,
+        [table],
+      );
+      expect(await s.kg(`INSERT INTO app.${table} DEFAULT VALUES`)).toBe("42501");
+      expect(await s.kg(`UPDATE app.${table} SET ${first} = ${first}`)).toBe("42501");
+      expect(await s.kg(`DELETE FROM app.${table}`)).toBe("42501");
+      expect(await s.kg(`TRUNCATE app.${table}`)).toBe("42501");
+    });
+  });
+});
+
+describe("app.users (the user-scoped table)", () => {
+  it("a user sees their own row; co-members only with members.view in the CURRENT company; never a stranger", async () => {
+    await scenario(async (s) => {
+      const w = await world(s);
+      const viewer = await s.user("viewer");
+      await s.member(w.x, viewer.id, "Viewer");
+      const ids = async (user: string | undefined, company?: string) => {
+        await s.as(user, company);
+        return (await s.q<{ id: string }>("SELECT id FROM app.users")).map((r) => r.id).sort();
+      };
+      expect(await ids(w.ownerX.id)).toEqual([w.ownerX.id]);
+      expect(await ids(w.ownerX.id, w.x)).toEqual([w.ownerX.id, viewer.id].sort());
+      expect(await ids(w.ownerY.id, w.x)).toEqual([w.ownerY.id]); // forged context: only themselves
+      expect(await ids(w.plain.id, w.x)).toEqual([w.plain.id]);
+      expect(await ids(undefined, w.x)).toEqual([]);
+    });
+  });
+
+  it("writes are limited to the user's own row (insert) and their own full_name (update); no DELETE", async () => {
+    await scenario(async (s) => {
+      const w = await world(s);
+      await s.as(w.plain.id, w.x);
+      expect(await s.kg("UPDATE app.users SET full_name = 'Me' WHERE id = $1", [w.plain.id])).toBe("OK");
+      expect((await s.c.query("UPDATE app.users SET full_name = 'Not me' WHERE id = $1", [w.ownerX.id])).rowCount).toBe(
+        0,
+      );
+      expect(await s.kg("UPDATE app.users SET email = 'x@y.z' WHERE id = $1", [w.plain.id])).toBe("42501");
+      expect(await s.kg("UPDATE app.users SET is_active = false WHERE id = $1", [w.plain.id])).toBe("42501");
+      expect(await s.kg("DELETE FROM app.users WHERE id = $1", [w.plain.id])).toBe("42501");
+      expect(await s.kg("INSERT INTO app.users (id, email) VALUES (gen_random_uuid(), 'forged@example.test')")).toBe(
+        "42501",
+      );
+    });
+  });
+});

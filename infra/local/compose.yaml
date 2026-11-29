@@ -27,6 +27,8 @@ services:
       - khata_db_data:/var/lib/postgresql/data
       # Sets the password of supabase_auth_admin only (see the file).
       - ./db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro
+      # SD-13: no login role may create extensions through supautils (local and CI only; see the file).
+      - ./db/hardening.conf:/etc/postgresql-custom/conf.d/99-khata-hardening.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
       interval: 5s

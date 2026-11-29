@@ -153,39 +153,7 @@ describe("app_runtime cannot change the schema or escalate (DDL / role / session
   });
 });
 
-describe("KNOWN GAP SD-13: the Supabase image lets any login role create 'privileged' extensions", () => {
-  // supautils (a platform extension) creates extensions on behalf of ANY login role when the extension is on
-  // its `privileged_extensions` list, even though app_runtime has no CREATE privilege on the database.
-  // Event triggers do not fire for it, and the list is platform configuration, so this cannot be closed in
-  // SQL. These tests pin the CURRENT behaviour (so a change is noticed) and the mitigating facts. Verify the
-  // hosted project's behaviour before launch (SD-08/SD-13).
-  it("documents that app_runtime CAN create a privileged extension (rolled back here)", async () => {
-    await inRolledBackTx("runtime", {}, async (c) => {
-      const present = new Set((await q<{ extname: string }>("SELECT extname FROM pg_extension")).map((r) => r.extname));
-      const candidate = ["dblink", "citext", "hstore", "ltree"].find((e) => !present.has(e));
-      expect(candidate).toBeDefined();
-      expect(await tryStatement(c, `CREATE EXTENSION ${candidate}`)).toBe("OK");
-    });
-  });
-
-  it("mitigation: dblink cannot be used to reach a more privileged role over the trusted loopback", async () => {
-    await inRolledBackTx("runtime", {}, async (c) => {
-      const present = (await q("SELECT 1 FROM pg_extension WHERE extname = 'dblink'")).length > 0;
-      if (!present) await c.query("CREATE EXTENSION dblink");
-      const state = await tryStatement(
-        c,
-        "SELECT * FROM dblink('host=127.0.0.1 user=supabase_admin dbname=postgres', 'select current_user') AS t(u text)",
-      );
-      expect(state).toBe("2F003"); // "password or GSSAPI delegated credentials required"
-    });
-  });
-
-  it("no extension is installed in the database by the application (the installed set is the platform's)", async () => {
-    const names = (await q<{ extname: string }>("SELECT extname FROM pg_extension ORDER BY 1")).map((r) => r.extname);
-    // btree_gist is the one extension WE add (bootstrap, as the platform admin, for the financial-year overlap constraint).
-    expect(names).toEqual(["btree_gist", "pg_stat_statements", "pgcrypto", "plpgsql", "supabase_vault", "uuid-ossp"]);
-  });
-});
+// SD-13 (platform extension creation) is covered by tests/db/extensions-sd13.test.ts.
 
 describe("least-privilege matrix for app_runtime (SD-05)", () => {
   it("has exactly the table privileges the baseline migration grants, and nothing else", async () => {

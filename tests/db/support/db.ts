@@ -244,7 +244,7 @@ export async function scenario<T>(fn: (s: Scenario) => Promise<T>): Promise<T> {
     async user(label = "u") {
       await s.admin();
       const id = uuid();
-      const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
+      const email = `${label.toLowerCase()}-${randomUUID().slice(0, 8)}@example.test`;
       await c.query("INSERT INTO app.users (id, email, full_name) VALUES ($1, $2, $3)", [id, email, `User ${label}`]);
       return { id, email };
     },
