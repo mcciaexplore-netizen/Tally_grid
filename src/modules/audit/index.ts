@@ -73,6 +73,6 @@ export async function getAuditEvents(
  *  to write an audit event must never block signing in or out, but it IS logged by the caller. */
 export async function recordUserEvent(user: VerifiedUser, action: "auth.sign_in" | "auth.sign_out"): Promise<void> {
   await withUser(user, async (tx) => {
-    await tx.$queryRaw`SELECT app.record_audit_event(${action}, 'session', NULL, NULL)`;
+    await tx.$executeRaw`SELECT app.record_audit_event(${action}, 'session', NULL, NULL)`;
   });
 }

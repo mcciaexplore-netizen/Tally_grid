@@ -39,7 +39,7 @@ export default async function MembersPage({ params }: { params: Promise<{ compan
         <h2 id="members-heading" className="text-lg font-medium">
           People with access
         </h2>
-        <div className="overflow-x-auto rounded-md border">
+        <div className="relative overflow-x-auto rounded-md border">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted text-xs uppercase">
               <tr>

@@ -77,7 +77,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ compan
           <h2 id="members-heading" className="text-lg font-medium">
             Members
           </h2>
-          <div className="overflow-x-auto rounded-md border">
+          <div className="relative overflow-x-auto rounded-md border">
             <table className="w-full text-left text-sm">
               <thead className="bg-muted text-xs uppercase">
                 <tr>

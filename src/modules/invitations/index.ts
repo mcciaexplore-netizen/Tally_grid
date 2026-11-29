@@ -109,7 +109,7 @@ export async function createInvitation(
   // The audit trail records THAT a link was issued and whether it was delivered, never the link or the recipient.
   await writeInCompany(user, companyIdHint, null, async ({ tx }) => {
     const details = JSON.stringify({ delivered, provider: getDelivery().id });
-    await tx.$queryRaw`
+    await tx.$executeRaw`
       SELECT app.record_audit_event('invitation.link_issued', 'invitations', ${result.value.id}, ${details}::jsonb)`;
   });
   return { ok: true, value: { id: result.value.id, delivered, link: delivered ? null : link } };
@@ -123,7 +123,7 @@ export async function revokeInvitation(
   const id = z.string().uuid().safeParse(invitationId);
   if (!id.success) return refused("kg_not_found");
   return writeInCompany(user, companyIdHint, "members.invite", async ({ tx }) => {
-    await tx.$queryRaw`SELECT app.revoke_invitation(${id.data}::uuid)`;
+    await tx.$executeRaw`SELECT app.revoke_invitation(${id.data}::uuid)`;
     return undefined;
   });
 }

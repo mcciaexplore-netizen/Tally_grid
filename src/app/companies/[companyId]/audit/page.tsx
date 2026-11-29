@@ -8,7 +8,8 @@ import { CompanyNav } from "../../_components/company-nav";
 
 export const metadata: Metadata = { title: "Audit log" };
 
-const ENTITIES = ["companies", "memberships", "roles", "financial_years", "invitations", "users", "session"];
+// `users` and `session` events carry no company, so they are never part of a company's log (platform level).
+const ENTITIES = ["companies", "memberships", "roles", "financial_years", "invitations"];
 
 /**
  * Audit viewer stub (D-041). `companyId` is a SELECTION HINT (tenant-input review TIR-002); membership and
@@ -61,7 +62,7 @@ export default async function AuditPage({
       {events.length === 0 ? (
         <p className="text-muted-foreground text-sm">No events.</p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
+        <div className="relative overflow-x-auto rounded-md border">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Audit events, newest first</caption>
             <thead className="bg-muted text-xs uppercase">

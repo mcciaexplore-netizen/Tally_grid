@@ -95,7 +95,7 @@ export async function setFinancialYearStatus(
   if (!input.success) return { ok: false, token: "kg_invalid_status", error: "That status is not allowed here." };
   const needs: Permission = input.data.status === "locked" ? "fy.manage" : "fy.unlock";
   return writeInCompany(user, companyIdHint, needs, async ({ tx }) => {
-    await tx.$queryRaw`
+    await tx.$executeRaw`
       SELECT app.set_financial_year_status(${input.data.yearId}::uuid, ${input.data.status}, ${input.data.reason})`;
     return undefined;
   });

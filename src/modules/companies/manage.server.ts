@@ -47,7 +47,7 @@ export async function updateCompanyProfile(
   input: z.infer<typeof updateProfileSchema>,
 ): Promise<ActionResult> {
   return writeInCompany(user, companyIdHint, "company.update", async ({ tx }) => {
-    await tx.$queryRaw`SELECT app.update_company_profile(${input.name}, ${input.legalName ?? null})`;
+    await tx.$executeRaw`SELECT app.update_company_profile(${input.name}, ${input.legalName ?? null})`;
     return undefined;
   });
 }

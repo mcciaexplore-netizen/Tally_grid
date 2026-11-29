@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
 // Playwright loads TypeScript as CommonJS, and the db scripts are ES modules: import them lazily (dynamic import).
@@ -72,4 +73,25 @@ export function staleJwt(): string {
 /** The visible text of the main region, for comparing pages that must be indistinguishable. */
 export async function mainText(page: Page): Promise<string> {
   return (await page.locator("main").innerText()).replace(/\s+/g, " ").trim();
+}
+
+/** A brand-new LOCAL Auth user (confirmed e-mail) so a test never depends on, or exhausts limits of, the demo users. */
+export async function newUser(label: string): Promise<{ email: string; password: string; fullName: string }> {
+  const password = d().lib.demoPassword();
+  const email = `${label}-${randomUUID().slice(0, 8)}@demo.example.test`;
+  const fullName = `E2E ${label}`;
+  await d().seed.ensureAuthUser({ key: label, email, fullName }, password);
+  return { email, password, fullName };
+}
+
+export async function signInWith(page: Page, email: string, password: string, next?: string): Promise<void> {
+  await page.goto(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  await page.getByLabel("E-mail address").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+export async function signOutUi(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
 }

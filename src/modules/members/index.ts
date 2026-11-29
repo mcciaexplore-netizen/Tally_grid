@@ -73,7 +73,7 @@ export async function changeMemberRole(
   const input = z.object({ memberUserId: uuid, roleId: uuid }).safeParse({ memberUserId, roleId });
   if (!input.success) return { ok: false, token: "kg_not_found", error: "That item could not be found." };
   return writeInCompany(user, companyIdHint, "members.manage", async ({ tx }) => {
-    await tx.$queryRaw`SELECT app.change_member_role(${input.data.memberUserId}::uuid, ${input.data.roleId}::uuid)`;
+    await tx.$executeRaw`SELECT app.change_member_role(${input.data.memberUserId}::uuid, ${input.data.roleId}::uuid)`;
     return undefined;
   });
 }
@@ -89,7 +89,7 @@ export async function setMemberStatus(
     .safeParse({ memberUserId, status });
   if (!input.success) return { ok: false, token: "kg_invalid_status", error: "That status is not allowed here." };
   return writeInCompany(user, companyIdHint, "members.manage", async ({ tx }) => {
-    await tx.$queryRaw`SELECT app.set_member_status(${input.data.memberUserId}::uuid, ${input.data.status})`;
+    await tx.$executeRaw`SELECT app.set_member_status(${input.data.memberUserId}::uuid, ${input.data.status})`;
     return undefined;
   });
 }
@@ -124,7 +124,7 @@ export async function updateCustomRole(
   const id = uuid.safeParse(roleId);
   if (!id.success) return { ok: false, token: "kg_not_found", error: "That item could not be found." };
   return writeInCompany(user, companyIdHint, "roles.manage", async ({ tx }) => {
-    await tx.$queryRaw`SELECT app.update_custom_role(${id.data}::uuid, ${input.name}, ${input.permissions}::text[])`;
+    await tx.$executeRaw`SELECT app.update_custom_role(${id.data}::uuid, ${input.name}, ${input.permissions}::text[])`;
     return undefined;
   });
 }
