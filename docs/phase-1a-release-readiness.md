@@ -12,7 +12,7 @@
 | Roles and permissions | 11-permission catalogue (provisional), 6 system roles, custom roles (create/edit), no-escalation / no-self-change / last-owner rules, permissions re-checked inside the database | `permission-matrix.test.ts` (every role × every write × every protected read), `identity-functions.test.ts` incl. a concurrent last-owner race, E2E permission journeys |
 | Financial years | `open`/`locked` only (neutral to Q-005); overlap impossible (GiST), dates immutable, lock/unlock with reason and `fy.unlock`; April–March suggestion | `financial-years.test.ts` (incl. concurrent overlap), `suggest.test.ts`, E2E |
 | Audit infrastructure | append-only `audit_log` (all roles), capture triggers on 6 tables with redaction, application events, viewer stub | `audit.test.ts`, E2E (viewer, no e-mail on page), module tests |
-| Invitations, delivery disabled | hashed single-use expiring tokens bound to company + role + e-mail; fragment link; provider abstraction (`disabled`/`capture`); production refuses anything else | `invitations.test.ts` (27), `invitations.test.ts` unit, E2E full journey (wrong account, signed-out accept, reuse) |
+| Invitations, delivery disabled | hashed single-use expiring tokens bound to company + role + e-mail; fragment link; provider abstraction (`disabled`/`capture`); production refuses anything else | `tests/db/invitations.test.ts` (22), `src/modules/invitations/invitations.test.ts` (unit), E2E full journey (wrong account, signed-out accept, reuse) |
 | Interim retention (Q-007) | D-038, runbook, `LOG_RETENTION_DAYS` | `docs/runbooks/retention-and-backup.md` |
 | SD-02 review | threat model, 12 adversarial tests, auto-generated isolation matrix (27) | `docs/sd-02-compromised-application.md` |
 | SD-13 | investigated, mitigated **locally**, hosted check documented | `tests/db/extensions-sd13.test.ts`, `docs/runbooks/sd-13-extension-posture.md` |
@@ -20,7 +20,11 @@
 | CI / CODEOWNERS | CI workflow unchanged (still valid for the new migrations); CODEOWNERS **template** only — no handle invented | `docs/templates/CODEOWNERS.template` |
 
 ## 3. Test evidence (actual runs, 2026-11-29)
-@@EVIDENCE@@
+- **`pnpm verify` (local, Windows, real Docker Postgres + real Auth): PASSED, exit 0, twice** (the first run stopped at lint on two unused-variable warnings, fixed; the final run after the review fixes passed): hygiene (212 tracked files, none secret-shaped) -> format -> lint `--max-warnings 0` -> typecheck -> **802 unit tests passed (+4 expected-fail), 30 files** -> **448 database/Auth tests passed, 17 files** (from a database rebuilt from empty, including the from-empty migration rebuild with an identical catalog and the drift check) -> production build -> bundle secret scan OK -> **26 browser E2E tests passed** (20 existing + 6 new; real Microsoft Edge on Windows).
+- Growth in this phase: unit 697 -> 802, database 194 -> 448, E2E 20 -> 26.
+- **Linux container (`node:24-bookworm`, fresh `git clone` of HEAD, no `.env.local`, no Windows files): PASSED** frozen install, hygiene, format:check, lint, typecheck, unit tests (30 files passed), production build, bundle scan, `pnpm audit --prod` and `--audit-level=high` ("No known vulnerabilities found").
+- Independent static security review (a separate agent, read-only): no critical/high findings; 1 medium and 1 low found, **fixed and tested**; 1 wording correction made.
+- **Not run:** the database/Auth tests and E2E on Linux; the GitHub workflow (never executed: no remote); any hosted Supabase check; load/performance tests; screen-reader and cross-browser tests; a restore drill; `gitleaks` (not installed on this machine: the pre-commit hook warned and skipped it for these commits).
 
 ## 4. Definition of Done (standard §5), ticked with evidence
 - [x] **Business requirements and acceptance criteria are documented** — spec `docs/features/1a-identity-company-fy-audit.md` (AC-1…AC-10), decisions D-038…D-045.
