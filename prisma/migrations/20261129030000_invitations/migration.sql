@@ -105,6 +105,15 @@ BEGIN
   IF (SELECT count(*) FROM "app"."invitations" i WHERE i."company_id" = v_company AND i."status" = 'pending') >= 100 THEN
     RAISE EXCEPTION 'kg_limit_reached' USING ERRCODE = 'program_limit_exceeded';
   END IF;
+  -- Re-inviting revokes the earlier pending invitation for that e-mail: only when the caller could have issued THAT
+  -- invitation (the no-escalation rule also covers cancelling, found by the independent review).
+  IF EXISTS (
+    SELECT 1 FROM "app"."invitations" i JOIN "app"."roles" r ON r."id" = i."role_id"
+     WHERE i."company_id" = v_company AND i."email" = v_email AND i."status" = 'pending'
+       AND NOT "app"."caller_covers"(r."permissions")
+  ) THEN
+    RAISE EXCEPTION 'kg_forbidden' USING ERRCODE = 'insufficient_privilege';
+  END IF;
   -- Re-inviting the same person revokes the earlier, still pending, invitation (its token stops working).
   UPDATE "app"."invitations"
      SET "status" = 'revoked', "revoked_at" = clock_timestamp(), "revoked_by" = v_user
@@ -126,26 +135,39 @@ CREATE FUNCTION "app"."revoke_invitation"(p_id uuid) RETURNS void
   AS $$
 DECLARE
   v_company uuid := "app"."assert_actor"('members.invite');
-  v_count integer;
+  v_perms text[];
 BEGIN
-  UPDATE "app"."invitations"
-     SET "status" = 'revoked', "revoked_at" = clock_timestamp(), "revoked_by" = "app"."current_user_id"()
-   WHERE "id" = p_id AND "company_id" = v_company AND "status" = 'pending';
-  GET DIAGNOSTICS v_count = ROW_COUNT;
-  IF v_count = 0 THEN
+  SELECT r."permissions" INTO v_perms
+    FROM "app"."invitations" i JOIN "app"."roles" r ON r."id" = i."role_id"
+   WHERE i."id" = p_id AND i."company_id" = v_company AND i."status" = 'pending'
+     FOR UPDATE OF i;
+  IF v_perms IS NULL THEN
     RAISE EXCEPTION 'kg_not_found' USING ERRCODE = 'no_data_found';
   END IF;
+  -- Non-escalation applies to cancelling too: nobody cancels an invitation for a role above their own.
+  IF NOT "app"."caller_covers"(v_perms) THEN
+    RAISE EXCEPTION 'kg_forbidden' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  UPDATE "app"."invitations"
+     SET "status" = 'revoked', "revoked_at" = clock_timestamp(), "revoked_by" = "app"."current_user_id"()
+   WHERE "id" = p_id;
 END
 $$;
 
 -- Accept: user context only (no company yet). Returns the company id. EVERY failure is the same token.
-CREATE FUNCTION "app"."accept_invitation"(p_token_hash bytea) RETURNS uuid
+-- `p_auth_email` is the e-mail the application has JUST obtained from the Auth server for the signed-in user (getUser),
+-- and only when Auth reports it confirmed. It must equal BOTH the invited address and the address stored in app.users:
+-- the stored copy is a snapshot from first sign-in, so an Auth e-mail change after that (or an address that was never
+-- really verified) cannot be used to redeem someone else's invitation (independent review, finding 1). The database
+-- cannot see Auth, so this value is application-supplied: it is a guardrail like the rest of the context (SD-02).
+CREATE FUNCTION "app"."accept_invitation"(p_token_hash bytea, p_auth_email text) RETURNS uuid
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = ''
   AS $$
 DECLARE
   v_user uuid := "app"."current_user_id"();
   v_email text;
+  v_auth text := lower(btrim(coalesce(p_auth_email, '')));
   v_inv "app"."invitations"%ROWTYPE;
   v_role_perms text[];
   v_existing text;
@@ -154,7 +176,7 @@ BEGIN
     RAISE EXCEPTION 'kg_not_authenticated' USING ERRCODE = 'invalid_authorization_specification';
   END IF;
   SELECT u."email" INTO v_email FROM "app"."users" u WHERE u."id" = v_user AND u."is_active";
-  IF v_email IS NULL OR p_token_hash IS NULL OR octet_length(p_token_hash) <> 32 THEN
+  IF v_email IS NULL OR v_auth <> v_email OR p_token_hash IS NULL OR octet_length(p_token_hash) <> 32 THEN
     RAISE EXCEPTION 'kg_invitation_invalid' USING ERRCODE = 'no_data_found';
   END IF;
   -- Single use: the row is locked, so two simultaneous acceptances serialise and the second finds it 'accepted'.
@@ -196,17 +218,17 @@ BEGIN
 END
 $$;
 
-REVOKE ALL ON FUNCTION "app"."create_invitation"(text, uuid, bytea, integer), "app"."revoke_invitation"(uuid), "app"."accept_invitation"(bytea) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION "app"."create_invitation"(text, uuid, bytea, integer), "app"."revoke_invitation"(uuid), "app"."accept_invitation"(bytea) TO app_runtime;
+REVOKE ALL ON FUNCTION "app"."create_invitation"(text, uuid, bytea, integer), "app"."revoke_invitation"(uuid), "app"."accept_invitation"(bytea, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION "app"."create_invitation"(text, uuid, bytea, integer), "app"."revoke_invitation"(uuid), "app"."accept_invitation"(bytea, text) TO app_runtime;
 COMMENT ON FUNCTION "app"."create_invitation"(text, uuid, bytea, integer) IS
   'SECURITY DEFINER (owner app_definer, search_path empty): stores an invitation for an e-mail and a role of the CURRENT company (token HASH only); needs members.invite; no escalation. Reviewed in D-039.';
 COMMENT ON FUNCTION "app"."revoke_invitation"(uuid) IS
   'SECURITY DEFINER: revokes a pending invitation of the CURRENT company; needs members.invite. Reviewed in D-039.';
-COMMENT ON FUNCTION "app"."accept_invitation"(bytea) IS
-  'SECURITY DEFINER: the CURRENT user (verified e-mail must equal the invited e-mail) redeems a token hash once; every failure is kg_invitation_invalid. Reviewed in D-039.';
+COMMENT ON FUNCTION "app"."accept_invitation"(bytea, text) IS
+  'SECURITY DEFINER: the CURRENT user (the freshly verified Auth e-mail AND the stored e-mail must equal the invited e-mail) redeems a token hash once; every failure is kg_invitation_invalid. Reviewed in D-039.';
 
 GRANT CREATE ON SCHEMA "app" TO app_definer;
 ALTER FUNCTION "app"."create_invitation"(text, uuid, bytea, integer) OWNER TO app_definer;
 ALTER FUNCTION "app"."revoke_invitation"(uuid) OWNER TO app_definer;
-ALTER FUNCTION "app"."accept_invitation"(bytea) OWNER TO app_definer;
+ALTER FUNCTION "app"."accept_invitation"(bytea, text) OWNER TO app_definer;
 REVOKE CREATE ON SCHEMA "app" FROM app_definer;

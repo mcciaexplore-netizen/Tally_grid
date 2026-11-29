@@ -135,10 +135,16 @@ export async function revokeInvitation(
  */
 export async function acceptInvitation(user: VerifiedUser, token: unknown): Promise<ActionResult<string>> {
   if (!isWellFormedToken(token)) return refused("kg_invitation_invalid");
+  // The e-mail must be CONFIRMED at the Auth server and is passed fresh from `getUser`; the database requires it to
+  // equal the invited and the stored address (an e-mail changed in Auth after first sign-in cannot redeem anything).
+  if (!user.emailConfirmed || !user.email) return refused("kg_invitation_invalid");
+  const authEmail = user.email;
   const hash = hashInvitationToken(token);
   try {
     const companyId = await withUser(user, async (tx) => {
-      const rows = await tx.$queryRaw<{ company: string }[]>`SELECT app.accept_invitation(${hash})::text AS company`;
+      const rows = await tx.$queryRaw<
+        { company: string }[]
+      >`SELECT app.accept_invitation(${hash}, ${authEmail})::text AS company`;
       return rows[0]!.company;
     });
     return { ok: true, value: companyId };

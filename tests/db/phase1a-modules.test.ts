@@ -42,7 +42,7 @@ const make = async (label: string): Promise<{ user: VerifiedUser; email: string 
   return { user: issueVerifiedUser({ id, email, emailConfirmed: true }), email };
 };
 
-let owner: VerifiedUser, viewerU: VerifiedUser, outsider: VerifiedUser, invitee: VerifiedUser;
+let owner: VerifiedUser, outsider: VerifiedUser, invitee: VerifiedUser;
 let ownerEmail: string, inviteeEmail: string;
 let co: string;
 let viewerRoleId: string, auditorRoleId: string;
@@ -53,7 +53,6 @@ beforeAll(async () => {
   resetServerEnvForTests();
   const o = await make("owner");
   [owner, ownerEmail] = [o.user, o.email];
-  viewerU = (await make("viewer")).user;
   outsider = (await make("outsider")).user;
   const i = await make("invitee");
   [invitee, inviteeEmail] = [i.user, i.email];
@@ -140,6 +139,10 @@ describe("invitations through the application (token hashed, link shown once, de
     expect(JSON.stringify(pending)).not.toContain(token);
     // the invitee redeems it; the wrong account and a replay are refused with the same result
     expect(await acceptInvitation(outsider, token)).toMatchObject({ ok: false, token: "kg_invitation_invalid" });
+    // an unconfirmed Auth e-mail, or one that differs from the stored address, never redeems anything
+    expect(
+      await acceptInvitation(issueVerifiedUser({ id: invitee.id, email: inviteeEmail, emailConfirmed: false }), token),
+    ).toMatchObject({ ok: false, token: "kg_invitation_invalid" });
     const ok = await acceptInvitation(invitee, token);
     expect(ok).toEqual({ ok: true, value: co });
     expect(await acceptInvitation(invitee, token)).toMatchObject({ ok: false, token: "kg_invitation_invalid" });

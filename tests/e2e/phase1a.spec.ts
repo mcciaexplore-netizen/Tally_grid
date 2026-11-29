@@ -4,16 +4,7 @@
  * PostgreSQL. Each journey uses brand-new Auth users so nothing depends on (or exhausts limits of) the demo data.
  */
 import { expect, test, type Page } from "@playwright/test";
-import {
-  company,
-  initDemo,
-  mainText,
-  newUser,
-  signInAndWait,
-  signInWith,
-  signOutUi,
-  watchForProblems,
-} from "./support/helpers";
+import { company, initDemo, mainText, newUser, signInAndWait, signInWith, watchForProblems } from "./support/helpers";
 
 test.beforeAll(initDemo);
 

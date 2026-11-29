@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 import { connect, createFixture, newToken, scenario, uuid, type Scenario } from "./support/db";
 
 const CREATE = "SELECT app.create_invitation($1,$2,$3,$4) AS id";
-const ACCEPT = "SELECT app.accept_invitation($1) AS company";
+// What the application does: pass the signed-in user's Auth e-mail (here: their own app.users row, which the user-scoped
+// policy lets them read) together with the token hash.
+const ACCEPT =
+  "SELECT app.accept_invitation($1, (SELECT email FROM app.users WHERE id = app.current_user_id())) AS company";
 
 async function world(s: Scenario) {
   const [owner, admin, acct] = [await s.user("owner"), await s.user("admin"), await s.user("acct")];
@@ -346,6 +349,64 @@ describe("app.revoke_invitation and visibility", () => {
       expect(await s.q("SELECT email FROM app.invitations")).toEqual([]);
       await s.as(admin.id, other); // forged company context
       expect(await s.q("SELECT email FROM app.invitations")).toEqual([]);
+    });
+  });
+});
+
+describe("the freshly verified Auth e-mail must match too (independent review, finding 1)", () => {
+  it("a mismatching, missing or stale e-mail refuses without consuming the token; only a full match redeems it", async () => {
+    await scenario(async (s) => {
+      const { admin, co } = await world(s);
+      const invitee = await s.user("invitee");
+      const t = await invite(s, admin, co, invitee.email);
+      await s.as(invitee.id);
+      const withAuth = "SELECT app.accept_invitation($1, $2) AS company";
+      expect(await s.kg(withAuth, [t.hash, "someone.else@example.test"])).toBe("kg_invitation_invalid"); // Auth says another address
+      expect(await s.kg(withAuth, [t.hash, null])).toBe("kg_invitation_invalid"); // Auth e-mail unknown or unconfirmed
+      expect(await s.kg(withAuth, [t.hash, `  ${invitee.email.toUpperCase()} `])).toBe("OK"); // case/space-insensitive full match
+    });
+  });
+
+  it("a stored e-mail that no longer equals the invited address (changed after first sign-in) cannot redeem, even if Auth still says the old one", async () => {
+    await scenario(async (s) => {
+      const { admin, co } = await world(s);
+      const invitee = await s.user("invitee");
+      const t = await invite(s, admin, co, invitee.email);
+      await s.admin();
+      await s.c.query("UPDATE app.users SET email = 'moved.on@example.test' WHERE id = $1", [invitee.id]);
+      await s.as(invitee.id);
+      expect(await s.kg("SELECT app.accept_invitation($1, $2) AS company", [t.hash, invitee.email])).toBe(
+        "kg_invitation_invalid",
+      );
+      expect(await s.kg("SELECT app.accept_invitation($1, $2) AS company", [t.hash, "moved.on@example.test"])).toBe(
+        "kg_invitation_invalid",
+      );
+    });
+  });
+});
+
+describe("cancelling or replacing an invitation obeys the no-escalation rule (independent review, finding 2)", () => {
+  it("an Admin can neither revoke nor silently replace an Owner invitation; the Owner can; an Admin can handle a Viewer invitation", async () => {
+    await scenario(async (s) => {
+      const { owner, admin, co } = await world(s);
+      const ownerInv = await invite(s, owner, co, "future.owner@example.test", "Owner");
+      const viewerInv = await invite(s, owner, co, "future.viewer@example.test", "Viewer");
+      const role = await s.roleId("Viewer");
+      await s.as(admin.id, co);
+      expect(await s.kg("SELECT app.revoke_invitation($1)", [ownerInv.id])).toBe("kg_forbidden");
+      expect(await s.kg(CREATE, ["future.owner@example.test", role, newToken().hash, 24])).toBe("kg_forbidden"); // would replace it
+      expect(await s.kg("SELECT app.revoke_invitation($1)", [viewerInv.id])).toBe("OK"); // within the Admin's own reach
+      await s.admin();
+      const rows = await s.q<{ email: string; status: string }>(
+        "SELECT email, status FROM app.invitations WHERE company_id = $1 ORDER BY email",
+        [co],
+      );
+      expect(rows).toEqual([
+        { email: "future.owner@example.test", status: "pending" }, // untouched
+        { email: "future.viewer@example.test", status: "revoked" },
+      ]);
+      await s.as(owner.id, co);
+      expect(await s.kg("SELECT app.revoke_invitation($1)", [ownerInv.id])).toBe("OK");
     });
   });
 });
