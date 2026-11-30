@@ -43,7 +43,25 @@ describe("the database verifies the user's own token itself (AC-9)", () => {
       "signed with another secret",
       (sub) => mintToken({ sub, secret: "another-secret-another-secret-another-secret-1234" }),
     ],
-    ["a tampered signature", (sub) => mintToken({ sub }).replace(/.$/, (c) => (c === "A" ? "B" : "A"))],
+    // Tamper the FIRST character of the signature: it carries 6 real bits, so the decoded bytes always change. (The LAST
+    // character of a 43-character base64url HMAC carries only 4 real bits, so swapping it for a neighbour decodes to the
+    // same bytes: a flaky test, found when it failed once in about sixteen runs.)
+    [
+      "a tampered signature",
+      (sub) => {
+        const [h, p, s] = mintToken({ sub }).split(".") as [string, string, string];
+        return `${h}.${p}.${s[0] === "A" ? "B" : "A"}${s.slice(1)}`;
+      },
+    ],
+    [
+      "a signature with only its last character changed to a different one that changes the bytes (bit 3 flipped)",
+      (sub) => {
+        const [h, p, s] = mintToken({ sub }).split(".") as [string, string, string];
+        const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        const flipped = alphabet[alphabet.indexOf(s.at(-1)!) ^ 0b001000]!; // flips a real (non-padding) bit of the last character
+        return `${h}.${p}.${s.slice(0, -1)}${flipped}`;
+      },
+    ],
     ["algorithm HS512 (even with a valid-looking structure)", (sub) => mintToken({ sub, alg: "HS512" })],
     ["algorithm none", (sub) => `${b64({ alg: "none", typ: "JWT" })}.${b64({ ...GOOD, sub, exp: NOW() + 600 })}.x`],
     [
