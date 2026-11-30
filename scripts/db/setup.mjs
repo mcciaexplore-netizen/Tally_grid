@@ -12,6 +12,7 @@ ensureLocalEnv();
 for (const args of [
   ["scripts/db/bootstrap.mjs"],
   ["scripts/db/prisma.mjs", "migrate", "deploy"],
+  ["scripts/db/configure-identity.mjs"], // strong identity: the database verifies the user's own token (D-047)
   ["scripts/db/prisma.mjs", "generate"],
   ["scripts/db/dev-env.mjs"],
 ]) {

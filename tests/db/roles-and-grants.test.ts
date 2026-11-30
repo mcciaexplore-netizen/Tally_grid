@@ -17,7 +17,16 @@ afterAll(async () => {
 const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
   (await admin.query(sql, params)).rows as T[];
 
-const TABLES = ["audit_log", "companies", "financial_years", "invitations", "memberships", "roles", "users"];
+const TABLES = [
+  "audit_log",
+  "auth_settings",
+  "companies",
+  "financial_years",
+  "invitations",
+  "memberships",
+  "roles",
+  "users",
+];
 
 /** The reviewed SECURITY DEFINER functions (SD-04). A new one fails the review gate below until it is added HERE
  *  after the same review (owner app_definer, empty search_path, no dynamic SQL, EXECUTE only where listed). */
@@ -25,24 +34,36 @@ const DEFINER_FUNCTIONS = [
   "accept_invitation",
   "audit_capture",
   "change_member_role",
+  "configure_identity",
   "create_company",
   "create_custom_role",
   "create_financial_year",
   "create_invitation",
+  "current_user_id",
   "has_permission",
   "is_member",
+  "mfa_satisfied",
   "record_audit_event",
   "revoke_invitation",
   "set_financial_year_status",
   "set_member_status",
   "update_company_profile",
   "update_custom_role",
+  "verified_claims",
 ];
+/** Definer functions the application role may NOT call (trigger function, operations entry point, internal verification). */
+const INTERNAL_DEFINER_FUNCTIONS = ["audit_capture", "configure_identity", "mfa_satisfied", "verified_claims"];
 /** Read-only definer functions (no data change allowed in their source). */
-const READ_ONLY_DEFINER_FUNCTIONS = ["has_permission", "is_member"];
+const READ_ONLY_DEFINER_FUNCTIONS = [
+  "current_user_id",
+  "has_permission",
+  "is_member",
+  "mfa_satisfied",
+  "verified_claims",
+];
 /** Functions the application role may call. */
-const RUNTIME_FUNCTIONS = DEFINER_FUNCTIONS.filter((f) => f !== "audit_capture")
-  .concat(["current_company_id", "current_user_id"])
+const RUNTIME_FUNCTIONS = DEFINER_FUNCTIONS.filter((f) => !INTERNAL_DEFINER_FUNCTIONS.includes(f))
+  .concat(["current_company_id"])
   .sort();
 const TABLE_PRIVS = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
 
@@ -167,6 +188,7 @@ describe("least-privilege matrix for app_runtime (SD-05)", () => {
     // Everything is read-only for the application role except the user's own row at first sign-in (SD-05).
     expect(granted).toEqual({
       audit_log: ["SELECT"],
+      auth_settings: [], // no grant at all: the key material is invisible to the application role
       companies: ["SELECT"],
       financial_years: ["SELECT"],
       invitations: [], // column-level SELECT only (token_hash excluded), pinned below
@@ -273,6 +295,7 @@ describe("nothing is exposed to Supabase API roles or PUBLIC (D-004, SD-06)", ()
     // Table-level privileges of the definer role: exactly what its reviewed functions need, never DELETE/TRUNCATE.
     expect(byTable).toEqual({
       audit_log: ["INSERT"],
+      auth_settings: ["SELECT"],
       companies: ["INSERT", "SELECT"],
       financial_years: ["INSERT", "SELECT"],
       invitations: ["INSERT", "SELECT"],
@@ -355,13 +378,18 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
       expect(f.config, f.name).toEqual(['search_path=""']);
       // The ACL: the owner, plus the application role (callable functions) or the migration role (the trigger
       // function, so later migrations can attach it). Nothing for PUBLIC, anon, authenticated or service_role.
-      const expected =
-        f.name === "audit_capture"
-          ? "{app_definer=X/app_definer,app_owner=X/app_definer}"
+      // audit_capture and configure_identity: the migration/operations role may call them; mfa_satisfied and
+      // verified_claims are internal (nobody but their owner); everything else is for the application role.
+      const expected = ["audit_capture", "configure_identity"].includes(f.name)
+        ? "{app_definer=X/app_definer,app_owner=X/app_definer}"
+        : ["mfa_satisfied", "verified_claims"].includes(f.name)
+          ? "{app_definer=X/app_definer}"
           : "{app_definer=X/app_definer,app_runtime=X/app_definer}";
       expect(f.acl, f.name).toBe(expected);
       expect(f.src, `${f.name}: no dynamic SQL`).not.toMatch(/\bEXECUTE\b/i);
-      expect(f.src, `${f.name}: every FROM/JOIN is schema-qualified`).not.toMatch(/\b(FROM|JOIN)\s+(?!"app"\.)/i);
+      expect(f.src, `${f.name}: every FROM/JOIN is schema-qualified`).not.toMatch(
+        /(?<!DISTINCT\s)\b(FROM|JOIN)\s+(?!"app"\.)/i,
+      ); // `IS DISTINCT FROM` is a comparison, not a table reference
       expect(f.src, `${f.name}: every write is schema-qualified`).not.toMatch(
         /\b(INSERT\s+INTO|DELETE\s+FROM)\s+(?!"app"\.)|(?<!FOR\s)\bUPDATE\s+(?!"app"\.)/i,
       );
@@ -414,6 +442,10 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
           AND has_column_privilege('app_definer', c.oid, a.attnum, 'UPDATE') ORDER BY 1, 2`,
     );
     expect(cols).toEqual([
+      { t: "auth_settings", c: "identity_mode" },
+      { t: "auth_settings", c: "jwt_ipad" },
+      { t: "auth_settings", c: "jwt_opad" },
+      { t: "auth_settings", c: "updated_at" },
       { t: "companies", c: "legal_name" },
       { t: "companies", c: "name" },
       { t: "financial_years", c: "status" },

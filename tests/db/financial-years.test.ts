@@ -2,7 +2,7 @@
  * Financial years (AC-5; D-042; INV-08 structure). Real PostgreSQL. States open/locked only (Q-005 owns `closed`).
  */
 import { describe, expect, it } from "vitest";
-import { connect, createFixture, scenario, uuid, withClient } from "./support/db";
+import { connect, createFixture, scenario, setContext, uuid, withClient } from "./support/db";
 
 const FY = "SELECT app.create_financial_year($1,$2,$3)";
 
@@ -112,10 +112,7 @@ describe("app.create_financial_year (AC-5)", () => {
         const c = await connect("runtime");
         try {
           await c.query("BEGIN");
-          await c.query("SELECT set_config('app.user_id',$1,true), set_config('app.company_id',$2,true)", [
-            f.userA,
-            f.companyX,
-          ]);
+          await setContext(c, { userId: f.userA, companyId: f.companyX });
           await c.query(FY, [label, start, end]);
           await new Promise((r) => setTimeout(r, 300));
           await c.query("COMMIT");

@@ -8,16 +8,20 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { TenantAccessError } from "../../src/lib/auth/errors";
-import { issueVerifiedUser, type VerifiedUser } from "../../src/lib/auth/verified-user.server";
+import { issueVerifiedUser as issueRaw, type VerifiedUser } from "../../src/lib/auth/verified-user.server";
 import { disconnectPrismaForTests } from "../../src/lib/db/client.server";
 import { provisionUser, withTenant, withUser, type Tx } from "../../src/lib/db/context.server";
 import { resetServerEnvForTests } from "../../src/lib/env.server";
 import { localUrl } from "../../scripts/db/lib.mjs";
-import { createFixture, uuid, withClient, type Fixture } from "./support/db";
+import { createFixture, uuid, withClient, type Fixture, mintToken } from "./support/db";
+
+/** A VerifiedUser carrying a real-shaped access token: the database verifies it itself (D-047). */
+const issue = (f: { id: string; email: string | null; emailConfirmed: boolean }) =>
+  issueRaw({ ...f, accessToken: mintToken({ sub: f.id }) });
 
 let f: Fixture;
 let A: VerifiedUser, B: VerifiedUser, C: VerifiedUser;
-const who = (id: string): VerifiedUser => issueVerifiedUser({ id, email: null, emailConfirmed: false });
+const who = (id: string): VerifiedUser => issue({ id, email: null, emailConfirmed: false });
 
 beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", localUrl("app_runtime"));
@@ -298,7 +302,7 @@ describe("provisionUser (SD-10): keyed by the Auth id, only for a confirmed e-ma
   it("creates the user's row once, idempotently, and the user can read only that row", async () => {
     const id = uuid();
     const email = `new-${id}@example.test`;
-    const u = issueVerifiedUser({ id, email, emailConfirmed: true });
+    const u = issue({ id, email, emailConfirmed: true });
     try {
       await provisionUser(u);
       await provisionUser(u); // idempotent
@@ -314,8 +318,8 @@ describe("provisionUser (SD-10): keyed by the Auth id, only for a confirmed e-ma
 
   it("refuses an unconfirmed or missing e-mail (no row is created)", async () => {
     for (const user of [
-      issueVerifiedUser({ id: uuid(), email: "x@example.test", emailConfirmed: false }),
-      issueVerifiedUser({ id: uuid(), email: null, emailConfirmed: true }),
+      issue({ id: uuid(), email: "x@example.test", emailConfirmed: false }),
+      issue({ id: uuid(), email: null, emailConfirmed: true }),
     ]) {
       await expect(provisionUser(user)).rejects.toBeInstanceOf(TenantAccessError);
       const rows = await withClient(
@@ -327,7 +331,7 @@ describe("provisionUser (SD-10): keyed by the Auth id, only for a confirmed e-ma
   });
 
   it("an e-mail already owned by ANOTHER Auth id is NOT linked (no account takeover by e-mail): the insert fails", async () => {
-    const attacker = issueVerifiedUser({
+    const attacker = issue({
       id: uuid(),
       email: "a-" + f.userA.slice(0, 8) + "@example.test",
       emailConfirmed: true,
@@ -337,7 +341,7 @@ describe("provisionUser (SD-10): keyed by the Auth id, only for a confirmed e-ma
       "admin",
       async (c) => (await c.query("SELECT email FROM app.users WHERE id = $1", [f.userA])).rows[0].email as string,
     );
-    const clash = issueVerifiedUser({ id: attacker.id, email: real, emailConfirmed: true });
+    const clash = issue({ id: attacker.id, email: real, emailConfirmed: true });
     await expect(provisionUser(clash)).rejects.toThrow();
     const rows = await withClient(
       "admin",
@@ -352,7 +356,7 @@ function f0(kind: "string" | "object" | "copy"): unknown {
   return kind;
 }
 function resolveBogus(kind: unknown): VerifiedUser {
-  const real = issueVerifiedUser({ id: "3f0c6a52-8d1e-4d8e-9a43-0b6f8f1d2c11", email: null, emailConfirmed: false });
+  const real = issue({ id: "3f0c6a52-8d1e-4d8e-9a43-0b6f8f1d2c11", email: null, emailConfirmed: false });
   if (kind === "string") return real.id as unknown as VerifiedUser;
   if (kind === "object") return { id: real.id, email: null, emailConfirmed: false } as VerifiedUser;
   if (kind === "copy") return { ...real };

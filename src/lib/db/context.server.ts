@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { TenantAccessError } from "@/lib/auth/errors";
-import { assertVerifiedUser, type VerifiedUser } from "@/lib/auth/verified-user.server";
+import { accessTokenOf, assertVerifiedUser, type VerifiedUser } from "@/lib/auth/verified-user.server";
 import { getPrisma } from "./client.server";
 
 /**
@@ -28,7 +28,11 @@ const TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 20_000 } as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function setUserContext(tx: Tx, user: VerifiedUser): Promise<void> {
-  await tx.$queryRaw`SELECT set_config('app.user_id', ${user.id}, true)`;
+  // `app.user_id` is the trusted-context identity (a guardrail only, SD-02). `app.jwt` is the user's OWN access token:
+  // in the strong mode the database verifies its signature, expiry, audience and role itself and derives the user id
+  // (and the MFA assurance level) from the VERIFIED claims, ignoring `app.user_id` (D-047). Both are transaction-local.
+  const token = accessTokenOf(user) ?? "";
+  await tx.$queryRaw`SELECT set_config('app.user_id', ${user.id}, true), set_config('app.jwt', ${token}, true)`;
 }
 
 export async function withUser<T>(user: VerifiedUser, fn: (tx: Tx, user: VerifiedUser) => Promise<T>): Promise<T> {

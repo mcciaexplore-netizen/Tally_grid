@@ -76,7 +76,8 @@ describe("the registry covers every tenant table", () => {
       const { rows: all } = await c.query<{ relname: string }>(
         "SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'app'::regnamespace AND c.relkind = 'r' ORDER BY 1",
       );
-      expect(all.map((r) => r.relname).filter((t) => !(t in TENANT_TABLES))).toEqual(["users"]);
+      // `users` is user-scoped; `auth_settings` is the platform singleton for identity verification (no grant, no policy for the application role)
+      expect(all.map((r) => r.relname).filter((t) => !(t in TENANT_TABLES))).toEqual(["auth_settings", "users"]);
     });
   });
 });

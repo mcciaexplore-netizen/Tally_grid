@@ -79,6 +79,10 @@ async function main() {
     await client.query("CREATE SCHEMA IF NOT EXISTS extensions");
     await client.query("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions");
 
+    // The application passes the user's access token to the database as a bound parameter. PostgreSQL logs bound
+    // parameters of logged statements unless told not to; the token must not reach the database log (D-047).
+    await client.query("ALTER ROLE app_runtime SET log_parameter_max_length = 0");
+
     // Runtime guard rails: a runaway or stuck statement cannot hold the pool forever.
     await client.query("ALTER ROLE app_runtime SET statement_timeout = '15s'");
     await client.query("ALTER ROLE app_runtime SET lock_timeout = '5s'");

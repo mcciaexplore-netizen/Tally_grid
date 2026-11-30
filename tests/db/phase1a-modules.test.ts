@@ -5,7 +5,7 @@
  * (A void-returning function called through `$queryRaw` was found this way by the browser tests and is pinned here.)
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { issueVerifiedUser, type VerifiedUser } from "../../src/lib/auth/verified-user.server";
+import { issueVerifiedUser as issueRaw, type VerifiedUser } from "../../src/lib/auth/verified-user.server";
 import { disconnectPrismaForTests } from "../../src/lib/db/client.server";
 import { resetServerEnvForTests } from "../../src/lib/env.server";
 import { PERMISSIONS } from "../../src/lib/permissions";
@@ -27,7 +27,11 @@ import {
   updateCustomRole,
 } from "../../src/modules/members";
 import { localUrl } from "../../scripts/db/lib.mjs";
-import { withClient, uuid } from "./support/db";
+import { withClient, uuid, mintToken } from "./support/db";
+
+/** A VerifiedUser carrying a real-shaped access token: the database verifies it itself (D-047). */
+const issue = (f: { id: string; email: string | null; emailConfirmed: boolean }) =>
+  issueRaw({ ...f, accessToken: mintToken({ sub: f.id }) });
 
 const tag = uuid().slice(0, 8);
 const ids = { users: [] as string[], companies: [] as string[] };
@@ -39,7 +43,7 @@ const make = async (label: string): Promise<{ user: VerifiedUser; email: string 
     await c.query("INSERT INTO app.users (id, email, full_name) VALUES ($1,$2,$3)", [id, email, `Mod ${label}`]);
   });
   ids.users.push(id);
-  return { user: issueVerifiedUser({ id, email, emailConfirmed: true }), email };
+  return { user: issue({ id, email, emailConfirmed: true }), email };
 };
 
 let owner: VerifiedUser, outsider: VerifiedUser, invitee: VerifiedUser;
@@ -141,7 +145,7 @@ describe("invitations through the application (token hashed, link shown once, de
     expect(await acceptInvitation(outsider, token)).toMatchObject({ ok: false, token: "kg_invitation_invalid" });
     // an unconfirmed Auth e-mail, or one that differs from the stored address, never redeems anything
     expect(
-      await acceptInvitation(issueVerifiedUser({ id: invitee.id, email: inviteeEmail, emailConfirmed: false }), token),
+      await acceptInvitation(issue({ id: invitee.id, email: inviteeEmail, emailConfirmed: false }), token),
     ).toMatchObject({ ok: false, token: "kg_invitation_invalid" });
     const ok = await acceptInvitation(invitee, token);
     expect(ok).toEqual({ ok: true, value: co });

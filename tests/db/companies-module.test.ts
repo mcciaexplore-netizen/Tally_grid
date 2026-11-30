@@ -5,16 +5,20 @@
  * Fixture: A is an active member of X; B is INVITED to X and an active member of Y; C is SUSPENDED in S; Z has nobody.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { issueVerifiedUser, type VerifiedUser } from "../../src/lib/auth/verified-user.server";
+import { issueVerifiedUser as issueRaw, type VerifiedUser } from "../../src/lib/auth/verified-user.server";
 import { disconnectPrismaForTests } from "../../src/lib/db/client.server";
 import { resetServerEnvForTests } from "../../src/lib/env.server";
 import { getCompanyOverview, listMyCompanies } from "../../src/modules/companies";
 import { localUrl } from "../../scripts/db/lib.mjs";
-import { createFixture, uuid, type Fixture } from "./support/db";
+import { createFixture, uuid, type Fixture, mintToken } from "./support/db";
+
+/** A VerifiedUser carrying a real-shaped access token: the database verifies it itself (D-047). */
+const issue = (f: { id: string; email: string | null; emailConfirmed: boolean }) =>
+  issueRaw({ ...f, accessToken: mintToken({ sub: f.id }) });
 
 let f: Fixture;
 let A: VerifiedUser, B: VerifiedUser, C: VerifiedUser;
-const who = (id: string) => issueVerifiedUser({ id, email: null, emailConfirmed: false });
+const who = (id: string) => issue({ id, email: null, emailConfirmed: false });
 
 beforeAll(async () => {
   vi.stubEnv("DATABASE_URL", localUrl("app_runtime"));

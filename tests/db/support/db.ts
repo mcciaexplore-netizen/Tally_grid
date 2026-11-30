@@ -4,12 +4,52 @@
  *   owner    app_owner         - the migration role (FORCE'd RLS applies to it too)
  *   admin    supabase_admin    - local superuser, used ONLY to arrange fixtures and inspect the catalog
  */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
-import { localConnection } from "../../../scripts/db/lib.mjs";
+import { loadLocalEnv, localConnection } from "../../../scripts/db/lib.mjs";
 import { PERMISSIONS } from "../../../src/lib/permissions";
 
 export type TestRole = "runtime" | "owner" | "admin";
+
+/**
+ * A REAL-shaped Auth access token (HS256, signed with the LOCAL Auth secret) as GoTrue would issue it. The database,
+ * in its strong identity mode (D-047), verifies exactly this. Options let a test forge every kind of bad token.
+ */
+export function mintToken(opts: {
+  sub: string;
+  aal?: "aal1" | "aal2";
+  expiresInSeconds?: number;
+  secret?: string;
+  alg?: string;
+  claims?: Record<string, unknown>;
+}): string {
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64({ alg: opts.alg ?? "HS256", typ: "JWT" });
+  const body = b64({
+    aud: "authenticated",
+    role: "authenticated",
+    sub: opts.sub,
+    aal: opts.aal ?? "aal2",
+    iat: now,
+    exp: now + (opts.expiresInSeconds ?? 3600),
+    ...opts.claims,
+  });
+  const secret = opts.secret ?? (loadLocalEnv().GOTRUE_JWT_SECRET as string);
+  const sig = createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url");
+  return `${head}.${body}.${sig}`;
+}
+
+/** Set the transaction-local context exactly as withUser()/withTenant() do: the claimed id AND the user's own token. */
+export async function setContext(
+  c: pg.Client,
+  ctx: { userId?: string; companyId?: string; aal?: "aal1" | "aal2" },
+): Promise<void> {
+  await c.query(
+    "SELECT set_config('app.user_id', $1, true), set_config('app.company_id', $2, true), set_config('app.jwt', $3, true)",
+    [ctx.userId ?? "", ctx.companyId ?? "", ctx.userId ? mintToken({ sub: ctx.userId, aal: ctx.aal }) : ""],
+  );
+}
 const ROLE_NAME: Record<TestRole, "app_runtime" | "app_owner" | "supabase_admin"> = {
   runtime: "app_runtime",
   owner: "app_owner",
@@ -45,7 +85,7 @@ export async function inRolledBackTx<T>(role: TestRole, ctx: Context, fn: (c: pg
   return withClient(role, async (c) => {
     await c.query("BEGIN");
     try {
-      if (ctx.userId !== undefined) await c.query("SELECT set_config('app.user_id', $1, true)", [ctx.userId]);
+      if (ctx.userId !== undefined) await setContext(c, { userId: ctx.userId });
       if (ctx.companyId !== undefined) await c.query("SELECT set_config('app.company_id', $1, true)", [ctx.companyId]);
       return await fn(c);
     } finally {
@@ -206,6 +246,8 @@ export async function createFixture(): Promise<Fixture> {
 // ------------------------------------------------------------------------------------------------------------
 export interface Scenario {
   c: pg.Client;
+  /** Assurance level of the tokens `as()` mints (default aal2: two-step verified). */
+  aal: "aal1" | "aal2";
   /** Arrange (superuser, triggers OFF so setup is not audited and not subject to the last-owner rule). */
   admin(opts?: { triggers?: boolean }): Promise<void>;
   /** Act as app_runtime with this context (user and, optionally, company). */
@@ -225,11 +267,15 @@ export interface Scenario {
 
 const KG = /kg_[a-z_]+/;
 
-export async function scenario<T>(fn: (s: Scenario) => Promise<T>): Promise<T> {
+export async function scenario<T>(
+  fn: (s: Scenario) => Promise<T>,
+  opts: { identity?: "verified" | "trusted_context" } = {},
+): Promise<T> {
   const c = await connect("admin");
   const roleIds = new Map<string, string>();
   const s: Scenario = {
     c,
+    aal: "aal2",
     async admin(opts) {
       await c.query("RESET ROLE");
       await c.query(`SET LOCAL session_replication_role = ${opts?.triggers ? "origin" : "replica"}`);
@@ -237,10 +283,7 @@ export async function scenario<T>(fn: (s: Scenario) => Promise<T>): Promise<T> {
     async as(userId, companyId) {
       await c.query("RESET ROLE");
       await c.query("SET LOCAL session_replication_role = origin");
-      await c.query("SELECT set_config('app.user_id', $1, true), set_config('app.company_id', $2, true)", [
-        userId ?? "",
-        companyId ?? "",
-      ]);
+      await setContext(c, { userId, companyId, aal: s.aal });
       await c.query("SET LOCAL ROLE app_runtime");
     },
     async user(label = "u") {
@@ -309,6 +352,10 @@ export async function scenario<T>(fn: (s: Scenario) => Promise<T>): Promise<T> {
     await s.admin();
     const { rows } = await c.query("SELECT id, name FROM app.roles WHERE company_id IS NULL");
     for (const r of rows) roleIds.set(r.name as string, r.id as string);
+    // The suite runs in the strong identity mode the local stack is configured with (db:setup). Tests about the
+    // documented guardrail limitation (SD-02) ask for the trusted-context mode: switched back INSIDE this
+    // transaction, which is rolled back, so nothing persists.
+    if (opts.identity === "trusted_context") await c.query("SELECT app.configure_identity('trusted_context', NULL)");
     return await fn(s);
   } finally {
     await c.query("ROLLBACK").catch(() => undefined);

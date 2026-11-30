@@ -94,6 +94,7 @@ export async function verifyAccessToken(
       id: user.id,
       email: user.email ? user.email.trim().toLowerCase() : null,
       emailConfirmed: Boolean(user.email_confirmed_at),
+      accessToken: token,
     });
   } catch {
     return null; // an id that is not a UUID is not one of ours

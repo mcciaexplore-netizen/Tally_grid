@@ -8,7 +8,16 @@
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { localConnection } from "../../scripts/db/lib.mjs";
-import { createFixture, inRolledBackTx, tryStatement, uuid, type Fixture } from "./support/db";
+import {
+  createFixture,
+  inRolledBackTx,
+  mintToken,
+  scenario,
+  setContext,
+  tryStatement,
+  uuid,
+  type Fixture,
+} from "./support/db";
 
 let f: Fixture;
 beforeAll(async () => {
@@ -41,8 +50,10 @@ describe("no context => nothing is visible", () => {
   });
 
   it("a malformed context FAILS CLOSED with an error (22P02), never as 'matches everything'", async () => {
+    // an identity that is not a UUID: in the strong mode the database verifies the token and a subject that is not a
+    // UUID simply yields NO identity (nothing visible, no error); a malformed COMPANY id still fails with 22P02
     await inRolledBackTx("runtime", { userId: "not-a-uuid" }, async (c) => {
-      expect(await tryStatement(c, "SELECT * FROM app.memberships")).toBe("22P02");
+      expect((await c.query("SELECT count(*)::int AS n FROM app.memberships")).rows[0].n).toBe(0);
     });
     await inRolledBackTx("runtime", { userId: f.userA, companyId: "x' OR '1'='1" }, async (c) => {
       expect(await tryStatement(c, "SELECT * FROM app.roles")).toBe("22P02");
@@ -419,13 +430,13 @@ describe("transaction-local context does not leak between transactions or pooled
     await c.connect();
     try {
       await c.query("BEGIN");
-      await c.query("SELECT set_config('app.user_id', $1, true)", [f.userA]);
+      await setContext(c, { userId: f.userA });
       expect((await c.query("SELECT count(*)::int AS n FROM app.memberships")).rows[0].n).toBe(1);
       await c.query("COMMIT");
       expect((await c.query("SELECT count(*)::int AS n FROM app.memberships")).rows[0].n).toBe(0);
 
       await c.query("BEGIN");
-      await c.query("SELECT set_config('app.user_id', $1, true)", [f.userB]);
+      await setContext(c, { userId: f.userB });
       await c.query("ROLLBACK");
       expect((await c.query("SELECT count(*)::int AS n FROM app.memberships")).rows[0].n).toBe(0);
     } finally {
@@ -443,7 +454,7 @@ describe("transaction-local context does not leak between transactions or pooled
           const c = await pool.connect();
           try {
             await c.query("BEGIN");
-            await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
+            await setContext(c, { userId: user });
             await new Promise((r) => setTimeout(r, Math.random() * 5)); // force interleaving
             const seen = (await c.query("SELECT id FROM app.companies")).rows.map((r) => r.id as string);
             await c.query("COMMIT");
@@ -461,18 +472,33 @@ describe("transaction-local context does not leak between transactions or pooled
   });
 });
 
-describe("KNOWN LIMITATION (SD-02): the custom setting is a guardrail, not a security boundary", () => {
-  it("anything that can run SQL as app_runtime can set ANOTHER user's context and read their rows", async () => {
-    // This is exactly why SQL injection / a compromised app / a leaked DATABASE_URL defeat RLS-by-GUC, and why
-    // the privilege matrix (read-only companies/memberships/roles) limits what that attacker can then do.
-    await inRolledBackTx("runtime", {}, async (c) => {
-      await c.query("SELECT set_config('app.user_id', $1, true)", [f.userB]); // attacker chooses to be B
-      expect((await ids(c, "SELECT company_id AS id FROM app.memberships")).length).toBe(2);
-      expect(await ids(c, "SELECT id FROM app.companies")).toEqual([f.companyY]);
-      // ...but still cannot escalate: no write privilege on the authorisation tables.
-      expect(await tryStatement(c, "UPDATE app.memberships SET status = 'active', role_id = $1", [f.systemRole])).toBe(
-        "42501",
-      );
+describe("SD-02: what a forged context can and cannot do, by identity mode (D-047)", () => {
+  it("TRUSTED-CONTEXT mode (the guardrail): anything that can run SQL as app_runtime can claim ANOTHER user and read their rows", async () => {
+    // This is exactly why SQL injection / a compromised app / a leaked DATABASE_URL defeat RLS-by-GUC in this mode, and why
+    // the privilege matrix (no writes to the authorisation tables) limits what that attacker can then do.
+    await scenario(
+      async (s) => {
+        const [a, b] = [await s.user("a"), await s.user("b")];
+        const co = await s.company();
+        await s.member(co, b.id, "Owner");
+        await s.as(a.id); // the attacker is A...
+        await s.q("SELECT set_config('app.user_id', $1, true)", [b.id]); // ...and chooses to be B
+        expect((await s.q("SELECT company_id FROM app.memberships")).length).toBe(1);
+        expect(await s.kg("UPDATE app.memberships SET status = 'active'")).toBe("42501"); // but still cannot escalate
+      },
+      { identity: "trusted_context" },
+    );
+  });
+
+  it("STRONG mode: the same forgery gets the attacker NOTHING (the database ignores app.user_id and verifies the token)", async () => {
+    await scenario(async (s) => {
+      const [a, b] = [await s.user("a"), await s.user("b")];
+      const co = await s.company();
+      await s.member(co, b.id, "Owner");
+      await s.as(a.id); // holds A's genuine token
+      await s.q("SELECT set_config('app.user_id', $1, true)", [b.id]); // forges B's id
+      expect((await s.q("SELECT company_id FROM app.memberships")).length).toBe(0); // still A: B's rows are invisible
+      expect((await s.q("SELECT app.current_user_id() AS u"))[0]).toEqual({ u: a.id });
     });
   });
 
@@ -480,7 +506,7 @@ describe("KNOWN LIMITATION (SD-02): the custom setting is a guardrail, not a sec
     const c = new pg.Client(localConnection("app_runtime"));
     await c.connect();
     try {
-      await c.query("SELECT set_config('app.user_id', $1, false)", [f.userA]); // WRONG usage (session scope)
+      await c.query("SELECT set_config('app.jwt', $1, false)", [mintToken({ sub: f.userA })]); // WRONG usage (session scope)
       await c.query("BEGIN");
       await c.query("COMMIT");
       // The context survives the transaction boundary => it would leak to the next request on a pooled connection.
@@ -488,6 +514,6 @@ describe("KNOWN LIMITATION (SD-02): the custom setting is a guardrail, not a sec
     } finally {
       await c.end();
     }
-    // Q5's withUser()/withTenant() must use set_config(..., true) only, and a lint/test guards that.
+    // withUser()/withTenant() use set_config(..., true) only, and a structural test guards that.
   });
 });

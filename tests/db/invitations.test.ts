@@ -3,7 +3,7 @@
  * stores and presents only its SHA-256 (`newToken()` does what the application does).
  */
 import { describe, expect, it } from "vitest";
-import { connect, createFixture, newToken, scenario, uuid, type Scenario } from "./support/db";
+import { connect, createFixture, newToken, scenario, setContext, uuid, type Scenario } from "./support/db";
 
 const CREATE = "SELECT app.create_invitation($1,$2,$3,$4) AS id";
 // What the application does: pass the signed-in user's Auth e-mail (here: their own app.users row, which the user-scoped
@@ -288,7 +288,7 @@ describe("app.accept_invitation (AC-7): one generic refusal for every failure", 
         const c = await connect("runtime");
         try {
           await c.query("BEGIN");
-          await c.query("SELECT set_config('app.user_id',$1,true)", [f.userC]);
+          await setContext(c, { userId: f.userC });
           await c.query(ACCEPT, [t.hash]);
           await new Promise((r) => setTimeout(r, 300));
           await c.query("COMMIT");

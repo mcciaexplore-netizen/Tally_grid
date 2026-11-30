@@ -6,7 +6,7 @@
  *  - application events are validated and bounded.
  */
 import { describe, expect, it } from "vitest";
-import { inRolledBackTx, newToken, scenario, tryStatement, uuid } from "./support/db";
+import { inRolledBackTx, mintToken, newToken, scenario, tryStatement, uuid } from "./support/db";
 
 type Row = {
   company_id: string | null;
@@ -152,7 +152,10 @@ describe("row-change capture (AC-6)", () => {
         [co, u],
       );
       await admin.query("SET LOCAL session_replication_role = origin");
-      await admin.query("SELECT set_config('app.user_id',$1,true), set_config('app.company_id',$2,true)", [u, co]);
+      await admin.query(
+        "SELECT set_config('app.user_id',$1,true), set_config('app.company_id',$2,true), set_config('app.jwt',$3,true)",
+        [u, co, mintToken({ sub: u })],
+      );
       await admin.query("SET LOCAL ROLE app_runtime");
       await admin.query("SELECT app.update_company_profile('RT Co 2', NULL)");
       const { rows } = await admin.query<Row>(

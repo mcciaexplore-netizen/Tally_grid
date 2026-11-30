@@ -9,7 +9,10 @@
  * If half 1 ever stops being true something changed (good, update the docs); if half 2 breaks, that is a finding.
  */
 import { describe, expect, it } from "vitest";
-import { inRolledBackTx, newToken, scenario, tryStatement, type Scenario } from "./support/db";
+import { inRolledBackTx, mintToken, newToken, scenario, tryStatement, type Scenario } from "./support/db";
+
+/** The documented guardrail limitation (SD-02) exists in the trusted-context mode: the scenario is switched to it INSIDE its rolled-back transaction. */
+const trusted = <T>(fn: (s: Scenario) => Promise<T>) => scenario(fn, { identity: "trusted_context" });
 
 async function world(s: Scenario) {
   const [owner, viewer, victim] = [await s.user("owner"), await s.user("viewer"), await s.user("victim")];
@@ -20,9 +23,9 @@ async function world(s: Scenario) {
   return { owner, viewer, victim, co, victimCo };
 }
 
-describe("1. WHAT REMAINS POSSIBLE if the application is compromised (documented limitation, SD-02)", () => {
+describe("1. WHAT REMAINS POSSIBLE in the TRUSTED-CONTEXT mode when the application is compromised (documented limitation, SD-02; the strong mode closes it: verified-identity.test.ts)", () => {
   it("the attacker can claim ANY user and company: the victim's data becomes readable", async () => {
-    await scenario(async (s) => {
+    await trusted(async (s) => {
       const w = await world(s);
       await s.as(w.victim.id, w.victimCo); // forged context: no session, no membership check outside the database
       const members = await s.q("SELECT user_id FROM app.memberships WHERE company_id = $1", [w.victimCo]);
@@ -32,7 +35,7 @@ describe("1. WHAT REMAINS POSSIBLE if the application is compromised (documented
   });
 
   it("...and act through the reviewed functions with that user's full rights (here: an Owner invites an attacker as Admin)", async () => {
-    await scenario(async (s) => {
+    await trusted(async (s) => {
       const w = await world(s);
       await s.as(w.victim.id, w.victimCo);
       const t = newToken();
@@ -44,7 +47,7 @@ describe("1. WHAT REMAINS POSSIBLE if the application is compromised (documented
   });
 
   it("an injected set_config() inside ONE read query re-targets every later statement of the transaction", async () => {
-    await scenario(async (s) => {
+    await trusted(async (s) => {
       const w = await world(s);
       await s.as(w.viewer.id, w.co);
       // what string-built SQL would allow: 'x' || (SELECT set_config(...)) smuggled into a harmless-looking statement
@@ -77,7 +80,10 @@ describe("1. WHAT REMAINS POSSIBLE if the application is compromised (documented
         [co, u],
       );
       await c.query("SET LOCAL session_replication_role = origin");
-      await c.query("SELECT set_config('app.user_id',$1,true), set_config('app.company_id',$2,true)", [u, co]);
+      await c.query(
+        "SELECT set_config('app.user_id',$1,true), set_config('app.company_id',$2,true), set_config('app.jwt',$3,true)",
+        [u, co, mintToken({ sub: u })],
+      );
       await c.query("SET LOCAL ROLE app_runtime");
       await c.query("SELECT app.update_company_profile('Forged edit', NULL)");
       const { rows } = await c.query(
@@ -185,7 +191,7 @@ describe("2. WHAT IS STILL IMPOSSIBLE with arbitrary SQL as app_runtime (the rea
       const [r] = await s.q<{ bypass: boolean; policies: number }>(
         "SELECT (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'app_runtime') AS bypass, (SELECT count(*)::int FROM pg_policies WHERE schemaname = 'app') AS policies",
       );
-      expect(r).toEqual({ bypass: false, policies: 28 });
+      expect(r).toEqual({ bypass: false, policies: 30 });
       // (SET ROLE is covered on a REAL app_runtime connection below: from a superuser session it would be allowed)
     });
   });

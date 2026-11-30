@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { assertVerifiedUser, isVerifiedUser, issueVerifiedUser } from "./verified-user.server";
+import { accessTokenOf, assertVerifiedUser, isVerifiedUser, issueVerifiedUser } from "./verified-user.server";
 
 const ID = "3f0c6a52-8d1e-4d8e-9a43-0b6f8f1d2c11";
 
 describe("VerifiedUser", () => {
   it("is issued for a UUID, lower-cased, and frozen", () => {
     const u = issueVerifiedUser({ id: ID.toUpperCase(), email: "a@b.test", emailConfirmed: true });
-    expect(u).toEqual({ id: ID, email: "a@b.test", emailConfirmed: true });
+    expect(u).toEqual({ id: ID, email: "a@b.test", emailConfirmed: true, aal: null });
     expect(Object.isFrozen(u)).toBe(true);
     expect(isVerifiedUser(u)).toBe(true);
   });
@@ -37,5 +37,31 @@ describe("VerifiedUser", () => {
     expect(() => assertVerifiedUser({ id: ID })).toThrow(TypeError);
     expect(() => assertVerifiedUser(ID)).toThrow(TypeError);
     expect(() => assertVerifiedUser(issueVerifiedUser({ id: ID, email: null, emailConfirmed: false }))).not.toThrow();
+  });
+});
+
+describe("VerifiedUser access token and assurance level (D-047, D-048)", () => {
+  const token = (payload: object) =>
+    `${Buffer.from('{"alg":"HS256"}').toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.sig`;
+
+  it("reads aal1 / aal2 from the token the Auth server just verified, and nothing else", () => {
+    const mk = (payload: object) =>
+      issueVerifiedUser({ id: ID, email: null, emailConfirmed: true, accessToken: token(payload) });
+    expect(mk({ aal: "aal1" }).aal).toBe("aal1");
+    expect(mk({ aal: "aal2" }).aal).toBe("aal2");
+    expect(mk({ aal: "aal3" }).aal).toBeNull();
+    expect(mk({}).aal).toBeNull();
+    expect(issueVerifiedUser({ id: ID, email: null, emailConfirmed: true, accessToken: "garbage" }).aal).toBeNull();
+    expect(issueVerifiedUser({ id: ID, email: null, emailConfirmed: true }).aal).toBeNull();
+  });
+
+  it("keeps the token OUT of the object (so it cannot be logged or serialised by accident) and hands it only to the database layer's accessor", () => {
+    const t = token({ aal: "aal2" });
+    const u = issueVerifiedUser({ id: ID, email: "a@b.test", emailConfirmed: true, accessToken: t });
+    expect(JSON.stringify(u)).not.toContain(t);
+    expect(Object.keys(u).sort()).toEqual(["aal", "email", "emailConfirmed", "id"]);
+    expect(accessTokenOf(u)).toBe(t);
+    expect(accessTokenOf(issueVerifiedUser({ id: ID, email: null, emailConfirmed: false }))).toBeNull();
+    expect(() => accessTokenOf({ id: ID } as never)).toThrow(TypeError); // a hand-built object has no token
   });
 });

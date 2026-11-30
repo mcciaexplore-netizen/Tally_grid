@@ -30,6 +30,7 @@
     "db:ps": "node scripts/db/stack.mjs status",
     "db:setup": "node scripts/db/setup.mjs",
     "db:seed": "node scripts/db/seed.mjs",
+    "db:identity": "node scripts/db/configure-identity.mjs",
     "db:create-user": "node scripts/db/create-user.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "node scripts/db/prisma.mjs migrate deploy",

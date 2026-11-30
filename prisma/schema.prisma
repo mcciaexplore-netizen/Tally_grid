@@ -30,15 +30,15 @@ model User {
 }
 
 model Company {
-  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name           String
-  legalName      String?      @map("legal_name")
-  baseCurrency   String       @default("INR") @map("base_currency")
+  legalName      String?         @map("legal_name")
+  baseCurrency   String          @default("INR") @map("base_currency")
   /// Financial-year start month (4 = April for India). Year-end policy is Q-005 and is not decided here.
-  fyStartMonth   Int          @default(4) @map("fy_start_month") @db.SmallInt
-  booksBeginDate DateTime?    @map("books_begin_date") @db.Date
-  isActive       Boolean      @default(true) @map("is_active")
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  fyStartMonth   Int             @default(4) @map("fy_start_month") @db.SmallInt
+  booksBeginDate DateTime?       @map("books_begin_date") @db.Date
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   roles          Role[]
   memberships    Membership[]
   financialYears FinancialYear[]
@@ -56,6 +56,8 @@ model Role {
   isSystem    Boolean      @default(false) @map("is_system")
   /// Permission codes from app.permission_catalogue() (CHECK roles_permissions_valid).
   permissions String[]     @default([])
+  /// Derived by trigger: true when the role holds members.manage, roles.manage or fy.unlock (D-048).
+  requiresMfa Boolean      @default(false) @map("requires_mfa")
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   company     Company?     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   memberships Membership[]
@@ -150,5 +152,18 @@ model Invitation {
 
   @@index([companyId, status])
   @@map("invitations")
+  @@schema("app")
+}
+
+/// Singleton. Identity mode and HMAC key pads for database-side token verification (D-047). The application role has
+/// no privilege on it; the pads are equivalent to the JWT secret and are never audited.
+model AuthSettings {
+  id           Int      @id @default(1) @db.SmallInt
+  identityMode String   @default("trusted_context") @map("identity_mode")
+  jwtIpad      Bytes?   @map("jwt_ipad")
+  jwtOpad      Bytes?   @map("jwt_opad")
+  updatedAt    DateTime @default(dbgenerated("clock_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("auth_settings")
   @@schema("app")
 }

@@ -107,7 +107,7 @@ describe("real sign-in and identity verification (SD-01: getUser)", () => {
     expect(sets[0]!.options.maxAge).toBeGreaterThan(3000);
 
     const verified = await resolveVerifiedUser(deps(jar));
-    expect(verified).toEqual({ id: u.id, email: u.email, emailConfirmed: true });
+    expect(verified).toMatchObject({ id: u.id, email: u.email, emailConfirmed: true, aal: "aal1" }); // password only: assurance level 1
     expect(isVerifiedUser(verified)).toBe(true);
     expect(values.get(names.access)).toBeTruthy();
   });

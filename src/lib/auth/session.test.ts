@@ -64,7 +64,7 @@ const deps = (auth: AuthPort, jar: CookieJar, log?: (e: string) => void): Sessio
 describe("verifyAccessToken (identity = the Auth server's answer, D-034)", () => {
   it("returns a VerifiedUser with a lower-cased, trimmed e-mail", async () => {
     const u = await verifyAccessToken(fakeAuth(), "tok");
-    expect(u).toEqual({ id: ID, email: "alice@example.test", emailConfirmed: true });
+    expect(u).toEqual({ id: ID, email: "alice@example.test", emailConfirmed: true, aal: null }); // the fake token has no aal claim
     expect(isVerifiedUser(u)).toBe(true);
   });
 
