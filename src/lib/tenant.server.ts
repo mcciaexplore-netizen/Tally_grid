@@ -1,4 +1,5 @@
 import "server-only";
+import { redirect } from "next/navigation";
 import { TenantAccessError } from "@/lib/auth/errors";
 import type { VerifiedUser } from "@/lib/auth/verified-user.server";
 import { withTenant, type Tx } from "@/lib/db";
@@ -18,11 +19,22 @@ export interface CompanyContext {
   permissions: ReadonlySet<Permission>;
 }
 
-async function loadPermissions(tx: Tx): Promise<ReadonlySet<Permission>> {
-  const rows = await tx.$queryRaw<{ permissions: string[] }[]>`
-    SELECT r.permissions
+/** Thrown inside the company transaction when the member's role needs two-step verification and this session is not aal2. */
+class MfaRequiredError extends Error {
+  constructor(readonly companyId: string) {
+    super("kg_mfa_required");
+  }
+}
+
+async function loadPermissions(tx: Tx, user: VerifiedUser, companyId: string): Promise<ReadonlySet<Permission>> {
+  const rows = await tx.$queryRaw<{ permissions: string[]; requires_mfa: boolean }[]>`
+    SELECT r.permissions, r.requires_mfa
       FROM app.memberships m JOIN app.roles r ON r.id = m.role_id
      WHERE m.user_id = app.current_user_id() AND m.company_id = app.current_company_id() AND m.status = 'active'`;
+  // Two-step verification for administrative roles (D-048). The DATABASE enforces it as well when it verifies the token
+  // itself (D-047): this early check gives the user the right page instead of a bare refusal, and is the only
+  // enforcement in the trusted-context mode.
+  if (rows[0]?.requires_mfa === true && user.aal !== "aal2") throw new MfaRequiredError(companyId);
   return new Set((rows[0]?.permissions ?? []).filter(isPermission));
 }
 
@@ -39,12 +51,13 @@ export async function readInCompany<T>(
 ): Promise<T | null> {
   try {
     return await withTenant(user, companyIdHint, async (tx, ctx) => {
-      const permissions = await loadPermissions(tx);
+      const permissions = await loadPermissions(tx, user, ctx.companyId);
       if (needs !== null && !permissions.has(needs)) return null;
       return fn({ tx, user, companyId: ctx.companyId, permissions });
     });
   } catch (error) {
     if (error instanceof TenantAccessError) return null;
+    if (error instanceof MfaRequiredError) redirect(`/account/mfa?next=/companies/${error.companyId}`);
     throw error;
   }
 }
@@ -61,13 +74,14 @@ export async function writeInCompany<T>(
 ): Promise<ActionResult<T>> {
   try {
     const value = await withTenant(user, companyIdHint, async (tx, ctx) => {
-      const permissions = await loadPermissions(tx);
+      const permissions = await loadPermissions(tx, user, ctx.companyId);
       if (needs !== null && !permissions.has(needs)) throw new RefusedError("kg_forbidden");
       return fn({ tx, user, companyId: ctx.companyId, permissions });
     });
     return { ok: true, value };
   } catch (error) {
     if (error instanceof TenantAccessError) return refused("kg_not_found");
+    if (error instanceof MfaRequiredError) return refused("kg_mfa_required");
     if (error instanceof RefusedError) return refused(error.token);
     const token = kgTokenOf(error);
     if (token) return refused(token);

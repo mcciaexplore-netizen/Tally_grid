@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { passMfaIfAsked } from "./mfa";
 
 // Playwright loads TypeScript as CommonJS, and the db scripts are ES modules: import them lazily (dynamic import).
 type Seed = typeof import("../../../scripts/db/seed.mjs");
@@ -52,6 +53,7 @@ export async function signIn(
 
 export async function signInAndWait(page: Page, who: "alice" | "bob" | "carol"): Promise<void> {
   await signIn(page, who);
+  await passMfaIfAsked(page, user(who).email); // Owners and Admins are sent to two-step verification (D-048)
   await expect(page).toHaveURL(/\/companies$/);
 }
 

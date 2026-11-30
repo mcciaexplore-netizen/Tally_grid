@@ -10,6 +10,8 @@ export default async function CompaniesPage() {
   const user = await getVerifiedUser();
   if (!user) redirect("/login");
   const companies = await listMyCompanies(user);
+  // Two-step verification is required for Owner/Admin-grade roles (D-048): send the user to complete it first.
+  if (user.aal !== "aal2" && companies.some((c) => c.requiresMfa)) redirect("/account/mfa?next=/companies");
 
   return (
     <div className="space-y-4">

@@ -12,6 +12,8 @@ export interface CompanySummary {
   legalName: string | null;
   /** The user's role name where visible to a user-scoped context (system roles); null otherwise. */
   role: string | null;
+  /** The user's role here needs two-step verification (D-048). */
+  requiresMfa: boolean;
 }
 
 export interface CompanyProfile {
@@ -36,13 +38,21 @@ export interface CompanyMember {
 
 /** Companies where the CURRENT user (transaction context) has an ACTIVE membership. */
 export async function listCompaniesForCurrentUser(tx: Tx): Promise<CompanySummary[]> {
-  const rows = await tx.$queryRaw<{ id: string; name: string; legal_name: string | null; role_name: string | null }[]>`
-    SELECT c.id::text AS id, c.name, c.legal_name, r.name AS role_name
+  const rows = await tx.$queryRaw<
+    { id: string; name: string; legal_name: string | null; role_name: string | null; requires_mfa: boolean | null }[]
+  >`
+    SELECT c.id::text AS id, c.name, c.legal_name, r.name AS role_name, r.requires_mfa
       FROM app.companies c
       JOIN app.memberships m ON m.company_id = c.id AND m.user_id = app.current_user_id() AND m.status = 'active'
       LEFT JOIN app.roles r ON r.id = m.role_id
      ORDER BY c.name, c.id`;
-  return rows.map((r) => ({ id: r.id, name: r.name, legalName: r.legal_name, role: r.role_name }));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    legalName: r.legal_name,
+    role: r.role_name,
+    requiresMfa: r.requires_mfa === true,
+  }));
 }
 
 export async function getCompanyProfile(tx: Tx, companyId: string): Promise<CompanyProfile | null> {

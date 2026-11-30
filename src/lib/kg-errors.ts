@@ -25,6 +25,8 @@ export const KG_MESSAGES = {
   kg_invalid_email: "Enter a valid e-mail address.",
   kg_invalid_argument: "That request is not valid.",
   kg_fy_overlap: "That financial year overlaps an existing one of this company.",
+  kg_mfa_required:
+    "Two-step verification is required for your role. Open Account > Two-step verification, then try again.",
   kg_invitation_invalid: "This invitation is not valid for this account, has expired, or has already been used.",
 } as const;
 

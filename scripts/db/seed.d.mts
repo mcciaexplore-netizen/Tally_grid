@@ -7,3 +7,8 @@ export declare function ensureAuthUser(
   user: { key: string; email: string; fullName: string },
   password: string,
 ): Promise<string>;
+export declare function authAdmin(
+  method: string,
+  route: string,
+  body?: unknown,
+): Promise<{ status: number; json: any }>;

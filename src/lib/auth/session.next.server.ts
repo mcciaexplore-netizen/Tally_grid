@@ -4,11 +4,14 @@ import { cache } from "react";
 import { getServerEnv } from "@/lib/env.server";
 import { logger } from "@/lib/logger.server";
 import { createAuthClient } from "./auth-client.server";
+import { cookieNames } from "./cookies";
+import { createMfaClient, type MfaEnrollment } from "./mfa.server";
 import { UnauthenticatedError } from "./errors";
 import {
   resolveVerifiedUser,
   signInWithPassword as signIn,
   signOut as signOutSession,
+  writeTokens,
   type CookieJar,
   type SessionDeps,
 } from "./session.server";
@@ -58,4 +61,65 @@ export async function signInWithPassword(email: unknown, password: unknown): Pro
 
 export async function signOut(): Promise<void> {
   await signOutSession(await deps());
+}
+
+// ---- Two-step verification (D-048) ----------------------------------------------------------------------------------
+
+export interface MfaPageState {
+  user: VerifiedUser;
+  /** The id of the user's verified factor (their own), or null when none is enrolled yet. */
+  verifiedFactorId: string | null;
+}
+
+async function mfaClient() {
+  const env = getServerEnv();
+  return createMfaClient({ baseUrl: env.AUTH_API_URL, apikey: env.SUPABASE_PUBLISHABLE_KEY });
+}
+
+async function currentAccessToken(): Promise<string | null> {
+  const d = await deps();
+  return d.jar.get(cookieNames(d.isProduction).access) ?? null;
+}
+
+/** Who is asking and whether they already have a verified factor. `null` when not signed in. */
+export async function getMfaPageState(): Promise<MfaPageState | null> {
+  const user = await getVerifiedUser();
+  const token = await currentAccessToken();
+  if (!user || !token) return null;
+  try {
+    const factors = await (await mfaClient()).listFactors(token);
+    return { user, verifiedFactorId: factors.find((f) => f.status === "verified")?.id ?? null };
+  } catch {
+    return { user, verifiedFactorId: null };
+  }
+}
+
+/** Server Action only (writes nothing, returns the seed once). `null` on any failure. */
+export async function startMfaEnrollment(): Promise<MfaEnrollment | null> {
+  const user = await getVerifiedUser();
+  const token = await currentAccessToken();
+  if (!user || !token) return null;
+  try {
+    return await (await mfaClient()).enroll(token);
+  } catch {
+    logger.warn("auth.mfa.enroll_failed");
+    return null;
+  }
+}
+
+/** Server Action only: check the code and, on success, REPLACE the session cookies with the upgraded (aal2) tokens. */
+export async function completeMfa(factorId: string, code: string): Promise<boolean> {
+  const user = await getVerifiedUser();
+  const token = await currentAccessToken();
+  if (!user || !token) return false;
+  try {
+    const session = await (await mfaClient()).verify(token, factorId, code);
+    const d = await deps();
+    writeTokens(d.jar, d.isProduction, session);
+    logger.info("auth.mfa.verified");
+    return true;
+  } catch {
+    logger.info("auth.mfa.rejected");
+    return false;
+  }
 }

@@ -41,6 +41,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             </Link>
             {user ? (
               <div className="flex items-center gap-3">
+                <Link href="/account/mfa" className="text-muted-foreground text-xs underline underline-offset-4">
+                  Two-step verification
+                </Link>
                 <span className="text-muted-foreground max-w-48 truncate text-xs" data-testid="signed-in-as">
                   {user.email ?? "Signed in"}
                 </span>

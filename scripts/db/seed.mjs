@@ -62,7 +62,8 @@ function serviceRoleJwt() {
   return `${head}.${body}.${createHmac("sha256", secret).update(`${head}.${body}`).digest("base64url")}`;
 }
 
-async function admin(method, route, body) {
+/** LOCAL Auth admin API call (service-role JWT minted here, for scripts and test harnesses only; never the app). */
+export async function authAdmin(method, route, body) {
   const res = await fetch(`${AUTH_URL}${route}`, {
     method,
     headers: { "content-type": "application/json", authorization: `Bearer ${serviceRoleJwt()}` },
@@ -73,17 +74,17 @@ async function admin(method, route, body) {
 
 /** Create the user (confirmed e-mail) or, if it exists, set its password to the current demo password. LOCAL only. */
 export async function ensureAuthUser(user, password) {
-  const created = await admin("POST", "/admin/users", {
+  const created = await authAdmin("POST", "/admin/users", {
     email: user.email,
     password,
     email_confirm: true,
     user_metadata: { full_name: user.fullName },
   });
   if (created.status < 300) return created.json.id;
-  const list = await admin("GET", "/admin/users?page=1&per_page=1000");
+  const list = await authAdmin("GET", "/admin/users?page=1&per_page=1000");
   const existing = (list.json.users ?? []).find((u) => u.email === user.email);
   if (!existing) throw new Error(`could not create or find Auth user ${user.key} (HTTP ${created.status})`);
-  const updated = await admin("PUT", `/admin/users/${existing.id}`, { password, email_confirm: true });
+  const updated = await authAdmin("PUT", `/admin/users/${existing.id}`, { password, email_confirm: true });
   if (updated.status >= 300) throw new Error(`could not reset the password of Auth user ${user.key}`);
   return existing.id;
 }
