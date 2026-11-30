@@ -5,6 +5,13 @@
 ## 1. Verdict
 **Phase 1A is PARTIALLY complete.** The database, application and test foundation for company creation, membership, roles and permissions, financial years, audit infrastructure and invitations (delivery disabled) is implemented, tested and reviewed. It is **not production-ready**, and two items of the original 1A scope are **not built** (MFA for Owner/Admin; creation of Auth accounts for invitees). The open security decisions SD-02 and SD-13 are **not accepted and not resolved**.
 
+## 1a. Update 2026-11-30 (owner's second instruction) — what changed since the verdict above
+- **MFA for Owner and Admin is now built and tested** (D-048): TOTP enrolment/verification through the Auth service, an application gate, and database enforcement in the strong identity mode. Evidence: 11 tests against the **real** Auth service (including the full chain: a real `aal1` token gets no permission from the database, a real `aal2` token gets it), 38 identity tests, and the browser suite with MFA enforced (demo Owners enrolled through the real Auth service; new Owners enrol through the UI). **Limits:** no recovery codes; the Auth service accepts the same code twice in one 30-second window; hosted Auth MFA settings unverified. It is **not** a production-ready claim: backups, CI, CA and the other release items are still open.
+- **SD-02 stronger mechanism implemented** (D-047): the database verifies the user's own HS256 token itself; enabled on the local/CI stack; **not** enabled or tested on the hosted project, and only applicable if that project still uses the legacy HS256 secret. SD-02 is **still open, not accepted** (`docs/sd-02-database-side-verification.md`).
+- **Registration policy: invite-only** (D-046; public sign-up off; no e-mail delivery). **Vercel configuration prepared, nothing deployed** (D-049). **Hosted read-only inspection plan written, not run** (`docs/runbooks/hosted-readonly-inspection.md`).
+- **Local quality gate after these changes (`pnpm verify`, exit 0):** hygiene, format, lint, typecheck, **815 unit tests (+4 expected-fail)**, **498 database/Auth tests**, production build, bundle scan, **26 browser E2E tests**.
+- **Still blocked on you:** the GitHub push (the permission check blocked `git push`; the repository is private and the remote is configured), so CI has still never run.
+
 ## 2. What is implemented (and where the evidence is)
 | Roadmap item | Implemented | Evidence |
 |---|---|---|
@@ -57,7 +64,7 @@
 | Outstanding risks are explicitly accepted by the owner | **No** — Part D of the decision log is empty |
 
 ## 6. Not built / partial (honest list)
-1. **TOTP MFA for Owner/Admin** (D-011 says mandatory) — not built; **production blocker**.
+1. ~~TOTP MFA for Owner/Admin~~ — **built 2026-11-30** (see 1a); recovery codes and hosted verification remain open.
 2. **Auth accounts for invitees / public sign-up / verification e-mail** — not built; needs the e-mail provider (cost, D-018) and a sign-up policy decision. Invitees must already have a verified account.
 3. **Account groups, ledgers, opening balances, voucher numbering** — not built by design (Phases 1B/1C; CA input: `docs/ca-review-items.md`).
 4. No role-deletion / custom-role retirement, no financial-year edit/delete (a wrongly created year cannot be changed; documented in D-042), no member removal other than suspension, no "leave company", no company deactivation.
