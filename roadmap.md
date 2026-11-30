@@ -35,6 +35,9 @@ P0 Assessment ─► P0B Foundation + Walking skeleton
 ```
 Notes: P4 GST sales/purchase vouchers also need P3 for stock lines (GST-only service invoices could be split earlier if Q-003 allows). P5 needs P2 + P3 (closing stock). Financial years are built in **1A** (before ledgers) because opening balances, vouchers and numbering all reference them.
 
+## Status and delivery plan (2026-11-30)
+Done: 0, 0B, 1A (built and tested locally). **Remaining: 1B, 1C, 2, 3, 4, 5, 6 (7 phases).** What you will see, estimates (in working sessions, unverified) and what blocks each phase: [docs/tally-feature-reference.md](docs/tally-feature-reference.md) §7. The working UI built so far can be run locally with [docs/runbooks/see-the-app.md](docs/runbooks/see-the-app.md).
+
 ## Phase gating (build standard §1 and §7)
 A phase starts only when (1) its feature spec ([docs/templates/feature-spec.md](docs/templates/feature-spec.md)) is approved by the owner, (2) every `Q-xxx` it *needs* is resolved or an explicitly approved assumption is logged, and (3) the previous phase's exit evidence is recorded. Each phase's "Exit" below is **evidence-based** (test output, CI run, drill record) — never an assertion.
 
