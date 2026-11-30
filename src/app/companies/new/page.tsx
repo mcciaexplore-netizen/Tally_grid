@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import { NewCompanyForm } from "./new-company-form";
 
@@ -10,16 +11,26 @@ export default async function NewCompanyPage() {
   const user = await getVerifiedUser();
   if (!user) redirect("/login");
   return (
-    <div className="space-y-4">
-      <Link href="/companies" className="text-muted-foreground text-xs underline underline-offset-4">
-        All companies
-      </Link>
-      <h1 className="text-2xl font-semibold tracking-tight">New company</h1>
-      <p className="text-muted-foreground text-sm">
-        You become the company&apos;s Owner. Accounting set-up (account groups, ledgers, opening balances, voucher
-        numbering) is not available yet.
-      </p>
-      <NewCompanyForm />
+    <div className="space-y-6">
+      <PageHeader
+        back={{ href: "/companies", label: "All companies" }}
+        title="New company"
+        description={
+          <>
+            You become the company&apos;s Owner. Accounting set-up (account groups, ledgers, opening balances, voucher
+            numbering) is not available yet.
+          </>
+        }
+      />
+      <Card className="max-w-2xl">
+        <CardHeader>
+          <CardTitle>Company details</CardTitle>
+          <CardDescription>You can change the names later from the company overview.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <NewCompanyForm />
+        </CardContent>
+      </Card>
     </div>
   );
 }

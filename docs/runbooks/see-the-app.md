@@ -6,14 +6,14 @@
 1. Start **Docker Desktop** and wait until it says it is running.
 2. In a terminal at the project folder: `pnpm install --frozen-lockfile` (first time only).
 3. `pnpm db:up` then `pnpm db:setup` then `pnpm db:seed` (creates two demo companies and three demo users).
-4. `pnpm db:demo-mfa enrol` (gives the demo Owners their two-step verification; run once).
+4. `pnpm db:demo-login` (enrols the demo Owners for two-step verification if needed and prints the sign-in details; safe to run again).
 
 ## Every time
 5. `pnpm dev` and open **http://localhost:3000**.
-6. Sign in. The demo password is the line `DEMO_USER_PASSWORD` in `infra/local/.env` (a random local-only value; open the file to read it).
-   - **alice@demo.example.test** — Owner of *Sharma Traders*. The app asks for a six-digit code: run `pnpm db:demo-mfa code alice` in another terminal and type the number it prints (it changes every 30 seconds).
-   - **bob@demo.example.test** — Owner of *Patel Hardware* and Accountant at *Sharma Traders* (code: `pnpm db:demo-mfa code bob`).
-   - **carol@demo.example.test** — Viewer at *Patel Hardware*; **no code needed** — the quickest way to look around.
+6. Run **`pnpm db:demo-login`** in a second terminal. It prints, for each demo account, the e-mail, the password (a random local-only value, also the line `DEMO_USER_PASSWORD` in `infra/local/.env`) and the **current six-digit code** where one is asked for. The login page itself also lists the three accounts while you run `pnpm dev`.
+   - **carol@demo.example.test** - Viewer at *Patel Hardware*; **no code needed**: the quickest way to look around. Start here.
+   - **alice@demo.example.test** - Owner of *Sharma Traders*. After the password the app asks for a six-digit code: type the one printed for alice (it changes every 30 seconds; re-run the command for a fresh one).
+   - **bob@demo.example.test** - Owner of *Patel Hardware* and Accountant at *Sharma Traders* (same code step, use the code printed for bob).
 
 ## What to look at
 - **Your companies** → open one → **Overview** (profile; edit if you are Owner/Admin).

@@ -42,6 +42,14 @@ describe("buildContentSecurityPolicy", () => {
     expect(prod.get("style-src")).toBe(`'self' 'nonce-${NONCE}'`);
   });
 
+  it("inline styles are allowed in development only (Next.js dev overlay), never in production or test", () => {
+    const dev = directives(buildContentSecurityPolicy({ nonce: NONCE, isDevelopment: true, isProduction: false }));
+    expect(dev.get("style-src")).toBe("'self' 'unsafe-inline'");
+    const test = directives(buildContentSecurityPolicy({ nonce: NONCE, isDevelopment: false, isProduction: false }));
+    expect(test.get("style-src")).toBe(`'self' 'nonce-${NONCE}'`);
+    expect(prod.get("style-src")).not.toContain("unsafe-inline");
+  });
+
   it("locks down framing, plugins, base URI, forms and third-party connections", () => {
     expect(prod.get("default-src")).toBe("'self'");
     expect(prod.get("frame-ancestors")).toBe("'none'");

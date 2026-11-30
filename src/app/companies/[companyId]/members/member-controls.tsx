@@ -2,12 +2,23 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
-import { FormMessages, INITIAL_FORM, INPUT, Field } from "../../_components/form-ui";
+import { Input, Select } from "@/components/ui/input";
+import { FormMessages, INITIAL_FORM, Field, type FormState } from "../../_components/form-ui";
 import { changeRoleAction, inviteAction, revokeInvitationAction, setStatusAction } from "./actions";
 
 export interface RoleOption {
   id: string;
   name: string;
+}
+
+/** Result of a row action, shown under the controls; renders nothing (no empty gap) until there is something to say. */
+function RowMessages({ state }: { state: FormState }) {
+  if (!state.error && !state.message) return null;
+  return (
+    <div className="max-w-64">
+      <FormMessages state={state} />
+    </div>
+  );
 }
 
 export function RoleSelect({
@@ -25,27 +36,36 @@ export function RoleSelect({
 }) {
   const [state, action, pending] = useActionState(changeRoleAction.bind(null, companyId), INITIAL_FORM);
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form action={action} className="flex flex-col gap-2">
       <input type="hidden" name="memberUserId" value={memberUserId} />
-      <label htmlFor={`role-${memberUserId}`} className="sr-only">
-        Role of {memberLabel}
-      </label>
-      <select
-        id={`role-${memberUserId}`}
-        name="roleId"
-        defaultValue={currentRoleId ?? ""}
-        className={`${INPUT} w-auto`}
-      >
-        {roles.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.name}
-          </option>
-        ))}
-      </select>
-      <Button type="submit" size="sm" variant="outline" disabled={pending} aria-label={`Change role of ${memberLabel}`}>
-        Change
-      </Button>
-      <FormMessages state={state} />
+      <div className="flex items-center gap-2">
+        <label htmlFor={`role-${memberUserId}`} className="sr-only">
+          Role of {memberLabel}
+        </label>
+        <Select
+          id={`role-${memberUserId}`}
+          name="roleId"
+          defaultValue={currentRoleId ?? ""}
+          className="h-9 min-w-0 flex-1"
+        >
+          {roles.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </Select>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          className="h-9 shrink-0"
+          disabled={pending}
+          aria-label={`Change role of ${memberLabel}`}
+        >
+          Change
+        </Button>
+      </div>
+      <RowMessages state={state} />
     </form>
   );
 }
@@ -62,14 +82,25 @@ export function StatusButton({
   memberLabel: string;
 }) {
   const [state, action, pending] = useActionState(setStatusAction.bind(null, companyId), INITIAL_FORM);
+  const verb = to === "suspended" ? "Suspend" : "Reactivate";
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form action={action} className="flex flex-col gap-2">
       <input type="hidden" name="memberUserId" value={memberUserId} />
       <input type="hidden" name="status" value={to} />
-      <Button type="submit" size="sm" variant="outline" disabled={pending}>
-        {to === "suspended" ? `Suspend ${memberLabel}` : `Reactivate ${memberLabel}`}
-      </Button>
-      <FormMessages state={state} />
+      <div>
+        {/* The visible word is short; the accessible name still says who it applies to. */}
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          className="h-9"
+          disabled={pending}
+          aria-label={`${verb} ${memberLabel}`}
+        >
+          {verb}
+        </Button>
+      </div>
+      <RowMessages state={state} />
     </form>
   );
 }
@@ -77,30 +108,30 @@ export function StatusButton({
 export function InviteForm({ companyId, roles }: { companyId: string; roles: RoleOption[] }) {
   const [state, action, pending] = useActionState(inviteAction.bind(null, companyId), INITIAL_FORM);
   return (
-    <form action={action} className="max-w-lg space-y-4" noValidate>
+    <form action={action} className="space-y-5" noValidate>
       <Field id="invite-email" label="E-mail address">
-        <input id="invite-email" name="email" type="email" required autoComplete="off" className={INPUT} />
+        <Input id="invite-email" name="email" type="email" required autoComplete="off" />
       </Field>
       <Field id="invite-role" label="Role">
-        <select id="invite-role" name="roleId" className={INPUT}>
+        <Select id="invite-role" name="roleId">
           {roles.map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
       <FormMessages state={state} />
       {state.link ? (
-        <div className="space-y-1 rounded-md border p-3" data-testid="invitation-link-box">
-          <label htmlFor="invite-link" className="text-sm font-medium">
+        <div className="bg-muted/50 space-y-2 rounded-lg border p-4" data-testid="invitation-link-box">
+          <label htmlFor="invite-link" className="block text-sm font-medium">
             One-time invitation link
           </label>
-          <input
+          <Input
             id="invite-link"
             readOnly
             value={state.link}
-            className={INPUT}
+            className="font-mono text-xs"
             onFocus={(e) => e.currentTarget.select()}
           />
           <p className="text-muted-foreground text-xs">
@@ -127,12 +158,19 @@ export function RevokeButton({
 }) {
   const [state, action, pending] = useActionState(revokeInvitationAction.bind(null, companyId), INITIAL_FORM);
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form action={action} className="flex flex-col items-start gap-2 sm:items-end">
       <input type="hidden" name="invitationId" value={invitationId} />
-      <Button type="submit" size="sm" variant="outline" disabled={pending}>
-        Revoke invitation for {email}
+      <Button
+        type="submit"
+        size="sm"
+        variant="destructive"
+        className="h-9"
+        disabled={pending}
+        aria-label={`Revoke invitation for ${email}`}
+      >
+        Revoke
       </Button>
-      <FormMessages state={state} />
+      <RowMessages state={state} />
     </form>
   );
 }

@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
+import { Table, TableWrap, TBody, Td, Th, THead } from "@/components/ui/table";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import { listPendingInvitations } from "@/modules/invitations";
 import { getMembersView } from "@/modules/members";
@@ -8,6 +11,17 @@ import { CompanyNav } from "../../_components/company-nav";
 import { InviteForm, RevokeButton, RoleSelect, StatusButton } from "./member-controls";
 
 export const metadata: Metadata = { title: "Members" };
+
+/** Membership status as a labelled badge (the word is always shown; colour only reinforces it). */
+function StatusBadge({ status }: { status: string }) {
+  const variant =
+    status === "active" ? "success" : status === "invited" ? "info" : status === "suspended" ? "warning" : "neutral";
+  return (
+    <Badge variant={variant} className="capitalize">
+      {status}
+    </Badge>
+  );
+}
 
 /**
  * `companyId` is a SELECTION HINT (tenant-input review TIR-002): the membership and `members.view` are verified in
@@ -27,60 +41,58 @@ export default async function MembersPage({ params }: { params: Promise<{ compan
 
   return (
     <div className="space-y-8">
-      <div className="space-y-1">
-        <Link href={`/companies/${companyId}`} className="text-muted-foreground text-xs underline underline-offset-4">
-          Back to the company
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">Members</h1>
+      <div className="space-y-5">
+        <PageHeader
+          back={{ href: `/companies/${companyId}`, label: "Back to the company" }}
+          title="Members"
+          description="The people who can open this company, and the role that decides what each of them can do."
+        />
+        <CompanyNav companyId={companyId} permissions={view.permissions} current="/members" />
       </div>
-      <CompanyNav companyId={companyId} permissions={view.permissions} current="/members" />
 
       <section aria-labelledby="members-heading" className="space-y-3">
-        <h2 id="members-heading" className="text-lg font-medium">
+        <h2 id="members-heading" className="text-base font-semibold">
           People with access
         </h2>
-        <div className="relative overflow-x-auto rounded-md border">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-muted text-xs uppercase">
+        <TableWrap>
+          <Table aria-labelledby="members-heading">
+            <THead>
               <tr>
-                <th scope="col" className="px-4 py-2">
-                  Name
-                </th>
-                <th scope="col" className="px-4 py-2">
-                  E-mail
-                </th>
-                <th scope="col" className="px-4 py-2">
-                  Role
-                </th>
-                <th scope="col" className="px-4 py-2">
-                  Status
-                </th>
-                {canManage ? (
-                  <th scope="col" className="px-4 py-2">
-                    Actions
-                  </th>
-                ) : null}
+                <Th>Name</Th>
+                <Th>E-mail</Th>
+                <Th>Role</Th>
+                <Th>Status</Th>
+                {canManage ? <Th>Actions</Th> : null}
               </tr>
-            </thead>
-            <tbody className="divide-y">
+            </THead>
+            <TBody>
               {view.members.map((m) => {
                 const isSelf = m.userId === view.currentUserId;
                 const label = m.fullName ?? m.email;
                 const currentRoleId = view.roles.find((r) => r.name === m.role)?.id ?? null;
                 return (
                   <tr key={m.membershipId}>
-                    <td className="px-4 py-2">{m.fullName ?? "—"}</td>
-                    <td className="px-4 py-2">{m.email}</td>
-                    <td className="px-4 py-2">{m.role ?? "—"}</td>
-                    <td className="px-4 py-2 capitalize">{m.status}</td>
+                    <Td className="font-medium">
+                      {m.fullName ?? "—"}
+                      {isSelf ? (
+                        <Badge variant="neutral" className="ml-2 align-middle">
+                          You
+                        </Badge>
+                      ) : null}
+                    </Td>
+                    <Td className="text-muted-foreground">{m.email}</Td>
+                    <Td>{m.role ? <Badge variant="neutral">{m.role}</Badge> : "—"}</Td>
+                    <Td>
+                      <StatusBadge status={m.status} />
+                    </Td>
                     {canManage ? (
-                      <td className="space-y-2 px-4 py-2">
+                      <Td>
                         {isSelf || m.status === "invited" ? (
                           <span className="text-muted-foreground text-xs">
                             {isSelf ? "You cannot change your own membership" : "Becomes active when accepted"}
                           </span>
                         ) : (
-                          <>
+                          <div className="flex min-w-60 flex-col gap-2">
                             <RoleSelect
                               companyId={companyId}
                               memberUserId={m.userId}
@@ -94,54 +106,66 @@ export default async function MembersPage({ params }: { params: Promise<{ compan
                               to={m.status === "suspended" ? "active" : "suspended"}
                               memberLabel={label}
                             />
-                          </>
+                          </div>
                         )}
-                      </td>
+                      </Td>
                     ) : null}
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </TBody>
+          </Table>
+        </TableWrap>
       </section>
 
       {canInvite ? (
-        <>
-          <section aria-labelledby="invite-heading" className="space-y-3">
-            <h2 id="invite-heading" className="text-lg font-medium">
-              Invite someone
-            </h2>
-            <p className="text-muted-foreground text-sm">
-              E-mail delivery is not enabled in this installation: you will get a one-time link to send yourself. The
-              invited person needs an existing, verified account and must sign in with the invited e-mail address.
-            </p>
-            <InviteForm companyId={companyId} roles={assignable.map((r) => ({ id: r.id, name: r.name }))} />
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <section aria-labelledby="invite-heading">
+            <Card>
+              <CardHeader>
+                <CardTitle id="invite-heading">Invite someone</CardTitle>
+                <CardDescription>
+                  E-mail delivery is not enabled in this installation: you will get a one-time link to send yourself.
+                  The invited person needs an existing, verified account and must sign in with the invited e-mail
+                  address.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <InviteForm companyId={companyId} roles={assignable.map((r) => ({ id: r.id, name: r.name }))} />
+              </CardContent>
+            </Card>
           </section>
 
-          <section aria-labelledby="pending-heading" className="space-y-3">
-            <h2 id="pending-heading" className="text-lg font-medium">
-              Pending invitations
-            </h2>
-            {invitations.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No pending invitations.</p>
-            ) : (
-              <ul className="divide-y rounded-md border" aria-label="Pending invitations">
-                {invitations.map((i) => (
-                  <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                    <span>
-                      <span className="block font-medium">{i.email}</span>
-                      <span className="text-muted-foreground block text-xs">
-                        {i.roleName} · {i.expired ? "expired" : `expires ${i.expiresAt}`}
+          <section aria-labelledby="pending-heading">
+            <Card>
+              <CardHeader className="pb-5">
+                <CardTitle id="pending-heading">Pending invitations</CardTitle>
+              </CardHeader>
+              {invitations.length === 0 ? (
+                <p className="text-muted-foreground border-t px-5 py-5 text-sm sm:px-6">No pending invitations.</p>
+              ) : (
+                <ul className="divide-y border-t" aria-label="Pending invitations">
+                  {invitations.map((i) => (
+                    <li
+                      key={i.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm sm:px-6"
+                    >
+                      <span className="min-w-0 space-y-1.5">
+                        <span className="block font-medium break-all">{i.email}</span>
+                        <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                          <Badge variant="neutral">{i.roleName}</Badge>
+                          <Badge variant={i.expired ? "warning" : "info"}>{i.expired ? "Expired" : "Pending"}</Badge>
+                          {i.expired ? null : <span>expires {i.expiresAt}</span>}
+                        </span>
                       </span>
-                    </span>
-                    <RevokeButton companyId={companyId} invitationId={i.id} email={i.email} />
-                  </li>
-                ))}
-              </ul>
-            )}
+                      <RevokeButton companyId={companyId} invitationId={i.id} email={i.email} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
           </section>
-        </>
+        </div>
       ) : null}
     </div>
   );

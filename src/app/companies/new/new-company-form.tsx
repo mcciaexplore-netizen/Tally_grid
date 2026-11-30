@@ -2,7 +2,8 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FormMessages, INITIAL_FORM, INPUT } from "../_components/form-ui";
+import { Input, Select } from "@/components/ui/input";
+import { Field, FormMessages, INITIAL_FORM } from "../_components/form-ui";
 import { createCompanyAction } from "./actions";
 
 const MONTHS = [
@@ -23,49 +24,43 @@ const MONTHS = [
 export function NewCompanyForm() {
   const [state, action, pending] = useActionState(createCompanyAction, INITIAL_FORM);
   return (
-    <form action={action} className="max-w-lg space-y-4" noValidate>
-      <Field id="name" label="Company name">
-        <input id="name" name="name" required maxLength={200} autoComplete="organization" className={INPUT} />
-      </Field>
-      <Field id="legalName" label="Legal name (optional)">
-        <input id="legalName" name="legalName" maxLength={200} className={INPUT} />
-      </Field>
-      <Field
-        id="fyStartMonth"
-        label="Financial year starts in"
-        hint="April is the usual choice in India. You confirm the exact dates when you create the first financial year."
-      >
-        <select
+    <form action={action} className="space-y-5" noValidate>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field id="name" label="Company name">
+          <Input id="name" name="name" required maxLength={200} autoComplete="organization" />
+        </Field>
+        <Field id="legalName" label="Legal name (optional)">
+          <Input id="legalName" name="legalName" maxLength={200} />
+        </Field>
+      </div>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field
           id="fyStartMonth"
-          name="fyStartMonth"
-          defaultValue="4"
-          aria-describedby="fyStartMonth-hint"
-          className={INPUT}
+          label="Financial year starts in"
+          hint="April is the usual choice in India. You confirm the exact dates when you create the first financial year."
         >
-          {MONTHS.map((m, i) => (
-            <option key={m} value={i + 1}>
-              {m}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field
-        id="booksBeginDate"
-        label="Books begin on (optional)"
-        hint="The date from which you keep books in Khata Grid."
-      >
-        <input
+          <Select id="fyStartMonth" name="fyStartMonth" defaultValue="4" aria-describedby="fyStartMonth-hint">
+            {MONTHS.map((m, i) => (
+              <option key={m} value={i + 1}>
+                {m}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
           id="booksBeginDate"
-          name="booksBeginDate"
-          type="date"
-          aria-describedby="booksBeginDate-hint"
-          className={INPUT}
-        />
-      </Field>
+          label="Books begin on (optional)"
+          hint="The date from which you keep books in Khata Grid."
+        >
+          <Input id="booksBeginDate" name="booksBeginDate" type="date" aria-describedby="booksBeginDate-hint" />
+        </Field>
+      </div>
       <FormMessages state={state} />
-      <Button type="submit" disabled={pending}>
-        {pending ? "Creating…" : "Create company"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3 border-t pt-5">
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? "Creating…" : "Create company"}
+        </Button>
+      </div>
     </form>
   );
 }

@@ -3,6 +3,8 @@
  * LOCAL stack only: two-step verification for the demo Owners (D-048), so a person can sign in to the dev server.
  *   pnpm db:demo-mfa enrol          enrol alice and bob (demo Owners) through the real Auth service
  *   pnpm db:demo-mfa code alice     print the current 6-digit code for a demo user (what an authenticator app shows)
+ *   pnpm db:demo-login              print every demo account with the password and (for alice and bob) the current code,
+ *                                   enrolling the two demo Owners first if that has not been done yet
  * The seeds live in a git-ignored cache under node_modules; they protect throw-away LOCAL accounts only.
  */
 import { createHmac } from "node:crypto";
@@ -74,8 +76,38 @@ try {
     if (!secret)
       throw new Error(`no code available for "${who}": run pnpm db:demo-mfa enrol first (only alice and bob need one)`);
     console.log(`${totp(secret)}   (valid for about ${30 - (Math.floor(Date.now() / 1000) % 30)} more seconds)`);
+  } else if (cmd === "login") {
+    // One command that answers "what do I type?": e-mail, password, and the current code where one is asked for.
+    const secrets = read();
+    if (
+      !secrets[DEMO_USERS.find((u) => u.key === "alice").email] ||
+      !secrets[DEMO_USERS.find((u) => u.key === "bob").email]
+    ) {
+      for (const key of ["alice", "bob"]) await enrol(DEMO_USERS.find((u) => u.key === key).email);
+    }
+    const codes = read();
+    const left = 30 - (Math.floor(Date.now() / 1000) % 30);
+    const line = "-".repeat(78);
+    console.log(`
+Khata Grid - LOCAL demo sign-in (open http://localhost:3000)
+${line}`);
+    console.log(`Password for all three accounts: ${demoPassword()}
+${line}`);
+    const notes = {
+      alice: "Owner of Sharma Traders",
+      bob: "Owner of Patel Hardware, Accountant at Sharma Traders",
+      carol: "Viewer at Patel Hardware (the quickest way to look around)",
+    };
+    for (const u of DEMO_USERS) {
+      const secret = codes[u.email];
+      const code = secret ? `6-digit code NOW: ${totp(secret)}  (~${left}s left)` : "no code needed";
+      console.log(`${u.email.padEnd(28)} ${notes[u.key]}
+${" ".repeat(29)}${code}`);
+    }
+    console.log(`${line}
+Sign in with e-mail + password. If the app asks for a code, type the one above (re-run this command for a fresh one).`);
   } else {
-    console.error("usage: pnpm db:demo-mfa enrol | pnpm db:demo-mfa code <alice|bob>");
+    console.error("usage: pnpm db:demo-mfa enrol | code <alice|bob> | login   (or: pnpm db:demo-login)");
     process.exit(2);
   }
 } catch (error) {

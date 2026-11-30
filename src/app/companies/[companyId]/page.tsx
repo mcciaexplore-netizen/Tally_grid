@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
+import { Table, TableWrap, TBody, Td, Th, THead } from "@/components/ui/table";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import { getCompanyOverview } from "@/modules/companies";
 import { CompanyNav } from "../_components/company-nav";
@@ -23,6 +27,27 @@ const MONTHS = [
   "December",
 ];
 
+/** Membership status as a labelled badge (the word is always shown; colour only reinforces it). */
+function StatusBadge({ status }: { status: string }) {
+  const variant =
+    status === "active" ? "success" : status === "invited" ? "info" : status === "suspended" ? "warning" : "neutral";
+  return (
+    <Badge variant={variant} className="capitalize">
+      {status}
+    </Badge>
+  );
+}
+
+/** One label/value pair of the profile (`div` groups inside `dl` are valid HTML). */
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{label}</dt>
+      <dd className="mt-1 text-sm font-medium break-words">{children}</dd>
+    </div>
+  );
+}
+
 /**
  * `companyId` comes from the URL: a SELECTION HINT only (D-006, tenant-input review TIR-001). The membership is
  * verified in the database before anything is read; a company that does not exist and one the user may not open
@@ -38,75 +63,76 @@ export default async function CompanyPage({ params }: { params: Promise<{ compan
 
   return (
     <div className="space-y-8">
-      <div className="space-y-1">
-        <Link href="/companies" className="text-muted-foreground text-xs underline underline-offset-4">
-          All companies
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">{profile.name}</h1>
-        {profile.legalName ? <p className="text-muted-foreground text-sm">{profile.legalName}</p> : null}
+      <div className="space-y-5">
+        <PageHeader
+          back={{ href: "/companies", label: "All companies" }}
+          title={profile.name}
+          description={profile.legalName ?? undefined}
+        />
+        <CompanyNav companyId={profile.id} permissions={permissions} current="" />
       </div>
-      <CompanyNav companyId={profile.id} permissions={permissions} current="" />
 
-      <section aria-labelledby="profile-heading" className="space-y-3">
-        <h2 id="profile-heading" className="text-lg font-medium">
-          Company profile
-        </h2>
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Currency</dt>
-          <dd>{profile.baseCurrency}</dd>
-          <dt className="text-muted-foreground">Financial year starts</dt>
-          <dd>{MONTHS[profile.fyStartMonth - 1] ?? profile.fyStartMonth}</dd>
-          <dt className="text-muted-foreground">Books begin</dt>
-          <dd>{profile.booksBeginDate ?? "Not set"}</dd>
-          <dt className="text-muted-foreground">Status</dt>
-          <dd>{profile.isActive ? "Active" : "Inactive"}</dd>
-        </dl>
+      <section aria-labelledby="profile-heading">
+        <Card>
+          <CardHeader>
+            <CardTitle id="profile-heading">Company profile</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+              <Detail label="Currency">{profile.baseCurrency}</Detail>
+              <Detail label="Financial year starts">{MONTHS[profile.fyStartMonth - 1] ?? profile.fyStartMonth}</Detail>
+              <Detail label="Books begin">{profile.booksBeginDate ?? "Not set"}</Detail>
+              <Detail label="Status">
+                {profile.isActive ? <Badge variant="success">Active</Badge> : <Badge variant="neutral">Inactive</Badge>}
+              </Detail>
+            </dl>
+          </CardContent>
+        </Card>
       </section>
 
       {permissions.includes("company.update") ? (
-        <section aria-labelledby="edit-heading" className="space-y-3">
-          <h2 id="edit-heading" className="text-lg font-medium">
-            Edit profile
-          </h2>
-          <ProfileForm companyId={profile.id} name={profile.name} legalName={profile.legalName ?? ""} />
+        <section aria-labelledby="edit-heading">
+          <Card>
+            <CardHeader>
+              <CardTitle id="edit-heading">Edit profile</CardTitle>
+              <CardDescription>Change the names shown for this company.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ProfileForm companyId={profile.id} name={profile.name} legalName={profile.legalName ?? ""} />
+            </CardContent>
+          </Card>
         </section>
       ) : null}
 
       {members ? (
         <section aria-labelledby="members-heading" className="space-y-3">
-          <h2 id="members-heading" className="text-lg font-medium">
+          <h2 id="members-heading" className="text-base font-semibold">
             Members
           </h2>
-          <div className="relative overflow-x-auto rounded-md border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted text-xs uppercase">
+          <TableWrap>
+            <Table aria-labelledby="members-heading">
+              <THead>
                 <tr>
-                  <th scope="col" className="px-4 py-2">
-                    Name
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    E-mail
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    Role
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    Status
-                  </th>
+                  <Th>Name</Th>
+                  <Th>E-mail</Th>
+                  <Th>Role</Th>
+                  <Th>Status</Th>
                 </tr>
-              </thead>
-              <tbody className="divide-y">
+              </THead>
+              <TBody>
                 {members.map((m) => (
                   <tr key={m.membershipId}>
-                    <td className="px-4 py-2">{m.fullName ?? "—"}</td>
-                    <td className="px-4 py-2">{m.email}</td>
-                    <td className="px-4 py-2">{m.role ?? "—"}</td>
-                    <td className="px-4 py-2 capitalize">{m.status}</td>
+                    <Td className="font-medium">{m.fullName ?? "—"}</Td>
+                    <Td className="text-muted-foreground">{m.email}</Td>
+                    <Td>{m.role ? <Badge variant="neutral">{m.role}</Badge> : "—"}</Td>
+                    <Td>
+                      <StatusBadge status={m.status} />
+                    </Td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TBody>
+            </Table>
+          </TableWrap>
         </section>
       ) : null}
     </div>

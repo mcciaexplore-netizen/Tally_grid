@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, useTransition } from "react";
-import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { acceptInvitationAction } from "./actions";
 
 const STORAGE_KEY = "kg.invitation";
@@ -60,23 +61,28 @@ export function AcceptInvitation({ signedInAs }: { signedInAs: string | null }) 
   const [pending, startTransition] = useTransition();
   const token = spent ? null : stored;
 
-  if (!ready) return <p className="text-muted-foreground text-sm">Checking the invitation link…</p>;
+  if (!ready) return <p className="text-muted-foreground text-center text-sm">Checking the invitation link…</p>;
 
   if (!token) {
     return (
-      <p className="text-sm" role="status">
-        {error ?? "Open the invitation link you were sent. It looks like this link is missing its code."}
-      </p>
+      <div className="space-y-4">
+        <Alert variant={error ? "error" : "info"} role="status">
+          {error ?? "Open the invitation link you were sent. It looks like this link is missing its code."}
+        </Alert>
+        <Link href="/companies" className={buttonVariants({ variant: "outline", size: "lg", className: "w-full" })}>
+          Go to your companies
+        </Link>
+      </div>
     );
   }
 
   if (!signedInAs) {
     return (
-      <div className="space-y-3">
-        <p className="text-sm">
+      <div className="space-y-5">
+        <p className="text-center text-sm">
           You have an invitation. Sign in with the e-mail address it was sent to, then come back here.
         </p>
-        <Link href="/login?next=/invitations/accept" className="text-sm underline underline-offset-4">
+        <Link href="/login?next=/invitations/accept" className={buttonVariants({ size: "lg", className: "w-full" })}>
           Sign in to accept the invitation
         </Link>
       </div>
@@ -84,17 +90,20 @@ export function AcceptInvitation({ signedInAs }: { signedInAs: string | null }) 
   }
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm">
-        You are signed in as <strong>{signedInAs}</strong>. Accept the invitation with this account?
-      </p>
+    <div className="space-y-5">
+      <div className="bg-muted/50 rounded-lg border p-4 text-center text-sm">
+        You are signed in as <strong className="font-semibold break-all">{signedInAs}</strong>. Accept the invitation
+        with this account?
+      </div>
       {error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <Alert variant="error" role="alert">
           {error}
-        </p>
+        </Alert>
       ) : null}
       <Button
         type="button"
+        size="lg"
+        className="w-full"
         disabled={pending}
         onClick={() =>
           startTransition(async () => {

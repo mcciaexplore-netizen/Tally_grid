@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, INPUT } from "../../companies/_components/form-ui";
+import { Input } from "@/components/ui/input";
+import { Field } from "../../companies/_components/form-ui";
 import { startEnrollmentAction, verifyMfaAction, type VerifyState } from "./actions";
 
 const INITIAL: VerifyState = { error: null };
@@ -10,26 +12,28 @@ const INITIAL: VerifyState = { error: null };
 function CodeForm({ factorId, next, label }: { factorId: string; next: string; label: string }) {
   const [state, action, pending] = useActionState(verifyMfaAction.bind(null, factorId, next), INITIAL);
   return (
-    <form action={action} className="max-w-sm space-y-3" noValidate>
-      <Field id="mfa-code" label={label} hint="Six digits from your authenticator app.">
-        <input
-          id="mfa-code"
-          name="code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          pattern="[0-9 ]*"
-          maxLength={10}
-          required
-          aria-describedby="mfa-code-hint"
-          className={INPUT}
-        />
-      </Field>
+    <form action={action} className="space-y-4" noValidate>
+      <div className="text-center">
+        <Field id="mfa-code" label={label} hint="Six digits from your authenticator app.">
+          <Input
+            id="mfa-code"
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9 ]*"
+            maxLength={10}
+            required
+            aria-describedby="mfa-code-hint"
+            className="h-14 text-center font-mono text-2xl tracking-[0.3em]"
+          />
+        </Field>
+      </div>
       {state.error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <Alert variant="error" role="alert">
           {state.error}
-        </p>
+        </Alert>
       ) : null}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" size="lg" className="w-full" disabled={pending}>
         {pending ? "Checking…" : "Verify"}
       </Button>
     </form>
@@ -43,6 +47,21 @@ const grouped = (secret: string) =>
     .replace(/(.{4})/g, "$1 ")
     .trim();
 
+/** One numbered step of the enrolment. The number is decorative: the list itself carries the order. */
+function Step({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span
+        aria-hidden="true"
+        className="bg-primary text-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold"
+      >
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 space-y-2 pt-0.5 text-sm">{children}</div>
+    </li>
+  );
+}
+
 export function MfaPanel({ verifiedFactorId, next }: { verifiedFactorId: string | null; next: string }) {
   const [enrol, setEnrol] = useState<{ factorId: string; secret: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,40 +72,59 @@ export function MfaPanel({ verifiedFactorId, next }: { verifiedFactorId: string 
   }
   if (enrol) {
     return (
-      <div className="max-w-md space-y-4">
-        <ol className="list-decimal space-y-2 pl-5 text-sm">
-          <li>
-            In an authenticator app (any TOTP app), add an account and choose <strong>enter a setup key</strong>.
-          </li>
-          <li>
-            Type this key (account name: Khata Grid; type: time based):{" "}
-            <code data-testid="mfa-secret" className="bg-muted rounded px-1.5 py-0.5 font-mono break-all">
+      <div className="space-y-6">
+        <ol className="space-y-5">
+          <Step n={1}>
+            <p>
+              In an authenticator app (any TOTP app), add an account and choose <strong>enter a setup key</strong>.
+            </p>
+          </Step>
+          <Step n={2}>
+            <p>Type or paste this key (account name: Khata Grid; type: time based):</p>
+            <code
+              data-testid="mfa-secret"
+              className="bg-muted block rounded-lg border px-4 py-3 text-center font-mono text-lg font-semibold tracking-wider break-words select-all text-balance"
+            >
               {grouped(enrol.secret)}
             </code>
-          </li>
-          <li>Enter the six-digit code the app shows below.</li>
+            <p className="text-muted-foreground text-xs">Click the key once to select all of it, then copy it.</p>
+          </Step>
+          <Step n={3}>
+            <p>Enter the six-digit code the app shows below.</p>
+            <div className="pt-2">
+              <CodeForm factorId={enrol.factorId} next={next} label="Code from the app" />
+            </div>
+          </Step>
         </ol>
-        <p className="text-muted-foreground text-xs">
+        <Alert variant="warning">
           Keep the key private. It is shown only now. If you lose your authenticator device an administrator of the
           platform must reset your two-step verification: there are no recovery codes yet.
-        </p>
-        <CodeForm factorId={enrol.factorId} next={next} label="Code from the app" />
+        </Alert>
       </div>
     );
   }
   return (
-    <div className="max-w-md space-y-3">
+    <div className="space-y-5">
+      <div className="bg-muted/50 space-y-1.5 rounded-lg border p-4">
+        <h2 className="text-sm font-semibold">Why is this required?</h2>
+        <p className="text-muted-foreground text-sm">
+          Two-step verification is required for Owner and Admin roles, which can manage members, roles and locked
+          financial years. It adds a six-digit code from an authenticator app to your password, so a stolen password
+          alone is not enough.
+        </p>
+      </div>
       <p className="text-sm">
-        Two-step verification is required for Owner and Admin roles. It adds a six-digit code from an authenticator app
-        to your password.
+        You will need an authenticator app on your phone. Any app that supports time-based codes works.
       </p>
       {error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <Alert variant="error" role="alert">
           {error}
-        </p>
+        </Alert>
       ) : null}
       <Button
         type="button"
+        size="lg"
+        className="w-full"
         disabled={pending}
         onClick={() =>
           startTransition(async () => {

@@ -9,7 +9,8 @@
  *    no `unsafe-inline`; `unsafe-eval` only in development (React debugging, per the Next.js docs).
  *  - `style-src 'self' 'nonce-…'`: no inline `style=""` attributes without a nonce-stamped <style>; Tailwind
  *    output is an external same-origin stylesheet. If a future component needs inline styles, give it a
- *    reviewed exception.
+ *    reviewed exception. Development alone allows `'unsafe-inline'` styles (instead of the nonce) so the
+ *    Next.js dev overlay renders; production and test builds never do.
  *  - `connect-src 'self'`, `img-src 'self' blob: data:`, `font-src 'self'`: no third-party origins. The hosted
  *    Supabase Auth origin is added (by exact origin, from validated env) when Q5 introduces it.
  *  - `frame-ancestors 'none'` + `X-Frame-Options: DENY`: no clickjacking. `object-src 'none'`,
@@ -44,7 +45,10 @@ export function buildContentSecurityPolicy({ nonce, isDevelopment, isProduction 
   const directives = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDevelopment ? " 'unsafe-eval'" : ""}`,
-    `style-src 'self' 'nonce-${nonce}'`,
+    // Development only: `'unsafe-inline'` instead of the nonce (a nonce makes browsers ignore `'unsafe-inline'`).
+    // The Next.js dev overlay and dev indicator inject <style> elements and `style=""` attributes without the
+    // nonce; blocked, they render as an unstyled grey box in the top-left corner. Never emitted otherwise.
+    isDevelopment ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     "img-src 'self' blob: data:",
     "font-src 'self'",
     "connect-src 'self'",

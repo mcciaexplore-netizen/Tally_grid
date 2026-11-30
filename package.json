@@ -33,6 +33,7 @@
     "db:identity": "node scripts/db/configure-identity.mjs",
     "db:create-user": "node scripts/db/create-user.mjs",
     "db:demo-mfa": "node scripts/db/demo-mfa.mjs",
+    "db:demo-login": "node scripts/db/demo-mfa.mjs login",
     "db:generate": "prisma generate",
     "db:migrate": "node scripts/db/prisma.mjs migrate deploy",
     "db:drift": "node scripts/db/prisma.mjs migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",

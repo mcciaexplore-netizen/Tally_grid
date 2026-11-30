@@ -23,6 +23,13 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-danger-soft: var(--danger-soft);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -51,24 +58,33 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  /* Khata Grid palette: calm slate surfaces, a deep ledger-blue primary, semantic status colours.
+     All pairs below were chosen for WCAG AA text contrast (>= 4.5:1) on their surface. */
+  --background: oklch(0.978 0.004 250);
+  --foreground: oklch(0.21 0.02 255);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.21 0.02 255);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --popover-foreground: oklch(0.21 0.02 255);
+  --primary: oklch(0.43 0.14 258);
+  --primary-foreground: oklch(0.985 0.004 250);
+  --secondary: oklch(0.955 0.01 250);
+  --secondary-foreground: oklch(0.28 0.04 255);
+  --muted: oklch(0.955 0.008 250);
+  --muted-foreground: oklch(0.45 0.025 255);
+  --accent: oklch(0.945 0.025 255);
+  --accent-foreground: oklch(0.32 0.1 258);
+  --destructive: oklch(0.5 0.2 27);
+  --border: oklch(0.9 0.01 250);
+  --input: oklch(0.82 0.015 250);
+  --ring: oklch(0.55 0.16 258);
+  --success: oklch(0.45 0.12 155);
+  --success-soft: oklch(0.955 0.04 155);
+  --warning: oklch(0.48 0.12 70);
+  --warning-soft: oklch(0.965 0.05 85);
+  --info: oklch(0.43 0.14 258);
+  --info-soft: oklch(0.95 0.03 255);
+  --danger-soft: oklch(0.96 0.03 25);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -86,24 +102,31 @@
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --background: oklch(0.17 0.015 255);
+  --foreground: oklch(0.96 0.005 250);
+  --card: oklch(0.21 0.018 255);
+  --card-foreground: oklch(0.96 0.005 250);
+  --popover: oklch(0.21 0.018 255);
+  --popover-foreground: oklch(0.96 0.005 250);
+  --primary: oklch(0.72 0.12 255);
+  --primary-foreground: oklch(0.17 0.03 258);
+  --secondary: oklch(0.27 0.02 255);
+  --secondary-foreground: oklch(0.96 0.005 250);
+  --muted: oklch(0.27 0.02 255);
+  --muted-foreground: oklch(0.74 0.02 255);
+  --accent: oklch(0.3 0.04 255);
+  --accent-foreground: oklch(0.9 0.04 255);
+  --destructive: oklch(0.72 0.17 22);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.65 0.14 255);
+  --success: oklch(0.78 0.13 155);
+  --success-soft: oklch(0.28 0.05 155);
+  --warning: oklch(0.82 0.13 80);
+  --warning-soft: oklch(0.3 0.05 80);
+  --info: oklch(0.78 0.11 255);
+  --info-soft: oklch(0.29 0.05 255);
+  --danger-soft: oklch(0.29 0.06 22);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -127,6 +150,16 @@
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply font-sans antialiased;
+  }
+  /* Respect the OS "reduce motion" setting for every transition and animation. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }

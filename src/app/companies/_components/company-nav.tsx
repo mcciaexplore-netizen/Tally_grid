@@ -11,6 +11,10 @@ const SECTIONS: { href: string; label: string; needs: Permission }[] = [
   { href: "/audit", label: "Audit log", needs: "audit.view" },
 ];
 
+/**
+ * Tab bar for the company sections. The active tab carries `aria-current="page"` (and a heavier underline, so the
+ * state is not colour alone); on narrow screens the bar scrolls sideways inside itself and never widens the page.
+ */
 export function CompanyNav({
   companyId,
   permissions,
@@ -21,14 +25,15 @@ export function CompanyNav({
   current: "" | "/members" | "/roles" | "/financial-years" | "/audit";
 }) {
   return (
-    <nav aria-label="Company sections">
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 border-b pb-2 text-sm">
+    <nav aria-label="Company sections" className="-mx-4 sm:mx-0">
+      {/* The baseline is an inset shadow so the active tab's 2px underline sits exactly on it. */}
+      <ul className="flex gap-1 overflow-x-auto px-4 shadow-[inset_0_-1px_0_0_var(--border)] [scrollbar-width:thin] sm:px-0">
         {SECTIONS.filter((s) => permissions.includes(s.needs)).map((s) => (
-          <li key={s.href}>
+          <li key={s.href} className="shrink-0">
             <Link
               href={`/companies/${companyId}${s.href}`}
               aria-current={s.href === current ? "page" : undefined}
-              className={s.href === current ? "font-semibold underline underline-offset-4" : "hover:underline"}
+              className="text-muted-foreground hover:text-foreground hover:bg-muted/60 aria-[current=page]:border-primary aria-[current=page]:text-foreground focus-visible:ring-ring inline-flex h-11 items-center rounded-t-md border-b-2 border-transparent px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset aria-[current=page]:font-semibold"
             >
               {s.label}
             </Link>

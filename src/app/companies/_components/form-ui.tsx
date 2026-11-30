@@ -1,8 +1,11 @@
-import type { ReactNode } from "react";
+import { Alert } from "@/components/ui/alert";
+import { controlClass } from "@/components/ui/input";
 
 /** Shared, accessible form pieces (labels bound to inputs; errors announced with role="alert"). */
-export const INPUT =
-  "border-input bg-background focus-visible:ring-ring block w-full rounded-md border px-3 py-2 text-sm outline-none focus-visible:ring-2";
+export { Field } from "@/components/ui/field";
+
+/** Class string for inputs, selects and textareas (kept for the existing forms; new code can use the components). */
+export const INPUT = controlClass;
 
 export interface FormState {
   error: string | null;
@@ -12,44 +15,18 @@ export interface FormState {
 }
 export const INITIAL_FORM: FormState = { error: null };
 
-export function Field({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      {children}
-      {hint ? (
-        <p id={`${id}-hint`} className="text-muted-foreground text-xs">
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 export function FormMessages({ state }: { state: FormState }) {
   return (
     <>
       {state.error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <Alert variant="error" role="alert">
           {state.error}
-        </p>
+        </Alert>
       ) : null}
       {state.message ? (
-        <p role="status" className="text-sm text-green-700 dark:text-green-400">
+        <Alert variant="success" role="status">
           {state.message}
-        </p>
+        </Alert>
       ) : null}
     </>
   );
