@@ -11,4 +11,4 @@ export declare function authAdmin(
   method: string,
   route: string,
   body?: unknown,
-): Promise<{ status: number; json: any }>;
+): Promise<{ status: number; json: unknown }>;

@@ -33,10 +33,10 @@ export async function enrolThroughAuth(opts: {
   userId: string;
   email: string;
   password: string;
-  adminRequest: (method: string, route: string, body?: unknown) => Promise<{ status: number; json: any }>;
+  adminRequest: (method: string, route: string, body?: unknown) => Promise<{ status: number; json: unknown }>;
 }): Promise<void> {
   const factors = await opts.adminRequest("GET", `/admin/users/${opts.userId}/factors`);
-  for (const f of Array.isArray(factors.json) ? factors.json : []) {
+  for (const f of (Array.isArray(factors.json) ? factors.json : []) as { id: string }[]) {
     await opts.adminRequest("DELETE", `/admin/users/${opts.userId}/factors/${f.id}`);
   }
   const login = await fetch(`${opts.authUrl}/token?grant_type=password`, {
@@ -51,7 +51,11 @@ export async function enrolThroughAuth(opts: {
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
     });
-    return (await r.json()) as any;
+    return (await r.json()) as Record<string, unknown> & {
+      id: string;
+      totp: { secret: string };
+      access_token?: string;
+    };
   };
   const enrol = await call("/factors", { factor_type: "totp", friendly_name: "e2e", issuer: "Khata Grid" });
   const challenge = await call(`/factors/${enrol.id}/challenge`, {});
