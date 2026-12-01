@@ -33,9 +33,15 @@ peerDependencyRules:
 overrides:
   effect: 3.22.1
 
-# PENDING security override (found 2026-12-01, NOT yet applied): `eslint > cross-spawn@7.0.6` is flagged CRITICAL by
-# `pnpm audit` (GHSA-ghv9-86vm-4v8m: command injection on Windows when spawning batch files; vulnerable >=7.0.0 <7.1.0,
-# first patched release 7.1.0, published 2026-11-29). It is a development-time dependency of ESLint and CI runs on Linux,
-# but `pnpm run audit:deps` (and so the CI audit step) fails on it. The 7-day release-age rule above blocks 7.1.0 until
-# 2026-12-06 (pnpm: ERR_PNPM_NO_MATURE_MATCHING_VERSION). The supply-chain rule is deliberately NOT weakened: on or after
-# 2026-12-06 add `  cross-spawn: 7.1.0` under `overrides:` and refresh the lockfile (`pnpm install --lockfile-only`).
+# PENDING security override (found 2026-12-01, NOT yet applied; owner decision D-057: Option A, no release-age exception).
+# `cross-spawn@7.0.6` is flagged CRITICAL by `pnpm audit` (GHSA-ghv9-86vm-4v8m: command injection on Windows when spawning
+# batch files; vulnerable >=7.0.0 <7.1.0). It is reachable from BOTH dev tooling (eslint) AND the production dependency
+# graph (`@prisma/client > prisma > @prisma/dev > foreground-child`), so `pnpm audit --prod` fails too. It is not
+# referenced by the production build output or by application source, and the weakness needs Windows + a batch file +
+# untrusted arguments, so there is no executable application path; but it is installed with the production dependencies.
+# PIN `7.1.2`, NOT 7.1.0: 7.1.1 fixes a second command-injection weakness (GHSA-w3gc-668g-rf8f, not yet in the public
+# advisory database) that 7.1.0 leaves open, and 7.1.2 fixes a regression of 7.1.0. npm publish times: 7.1.0 2026-11-28
+# 18:48 UTC, 7.1.1 2026-11-28 23:09 UTC, 7.1.2 2026-11-29 03:57 UTC. The 7-day rule above therefore refuses 7.1.2
+# (pnpm: ERR_PNPM_NO_MATURE_MATCHING_VERSION) until 2026-12-06 03:57 UTC (09:27 IST). The supply-chain rule is deliberately
+# NOT weakened. On or after that moment: add `  cross-spawn: 7.1.2` under `overrides:`, run
+# `pnpm install --lockfile-only`, then the full `pnpm verify` and `pnpm run audit:deps` (steps in docs/mvp-release-readiness.md).

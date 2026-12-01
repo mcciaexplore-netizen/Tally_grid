@@ -4,7 +4,7 @@ Scope: queue item Q6; decisions D-019, D-021, D-036. Companion to [github-setup.
 
 ## 1. The honest summary
 
-- **CI exists as a file and has never been run.** `.github/workflows/ci.yml` was written and checked against the vendor's action definitions, structurally tested (`tests/structure/ci.test.ts`), and its database-independent half was executed in a Linux container (§6). The repository has no remote, so GitHub has never executed it. The first real run is the real test; fix whatever it shows, and update this page.
+- **CI has been pushed but its result has never been read by anyone working on this project.** `.github/workflows/ci.yml` was written and checked against the vendor's action definitions (and with actionlint 1.7.7 on 2026-12-01), structurally tested (`tests/structure/ci.test.ts`), and its database-independent half was executed in a Linux container (§6; repeated on a fresh clone of the pushed commit on 2026-12-01, see `docs/mvp-release-readiness.md`). The repository was pushed on 2026-12-01 and is private, so the run's result is only visible in the Actions tab (or with `gh` after `gh auth login`); nothing here may say "CI passes" until someone reads a green run. The first real run is the real test; fix whatever it shows, and update this page.
 - **GitHub cannot stop a bad merge.** On the Free plan a *private* repository gets no enforced branch protection, rulesets or required status checks, no CodeQL, and no secret-scanning push protection (vendor documentation, re-checked 2026-11-27 — table in §2). CI shows red or green; it does not block. "No merge on red" is a rule people follow.
 - The compensating controls are local: git hooks (§4), `pnpm verify`, and the discipline below.
 
@@ -23,9 +23,9 @@ Do **not** click an upgrade or enable prompt for Code Security, Secret Protectio
 
 ## 3. What the pipeline runs (`.github/workflows/ci.yml`)
 
-One job on `ubuntu-24.04` (a case-sensitive Linux filesystem — it catches the mistakes a Windows machine hides), on pull requests and pushes to `main`/`develop`:
+Three **independent** jobs on `ubuntu-24.04` (a case-sensitive Linux filesystem — it catches the mistakes a Windows machine hides), on pull requests and pushes to `main`/`develop`. A failing step stops the rest of ITS job only, so the secret scan (job `secret-scan`, step 4) and the dependency audit (job `dependency-audit`, step 5) are separate jobs: a red one turns the workflow red but cannot hide the results of the quality gate (job `verify`, the other steps). Before 2026-12-01 they were steps of one job and would have made GitHub skip everything after them (`tests/structure/ci.test.ts` pins the layout):
 
-1. checkout with full history (`persist-credentials: false`); Corepack → pnpm at the version in `package.json`; Node from `.nvmrc`; pnpm store cache
+1. checkout (`persist-credentials: false`; full history for the secret-scan job); Corepack → pnpm at the version in `package.json`; Node from `.nvmrc`; pnpm store cache
 2. `pnpm install --frozen-lockfile`
 3. `pnpm run hygiene` — names of tracked files: secret-shaped files (**case-insensitive**: `.ENV`, `KEY.PEM`, `Credentials.JSON`), dumps, spreadsheets outside fixtures, generated/installed files, case-colliding paths, CRLF in migrations/hooks/workflows
 4. gitleaks over the **full history** (binary downloaded at a pinned version and verified against a pinned SHA-256 before it runs)

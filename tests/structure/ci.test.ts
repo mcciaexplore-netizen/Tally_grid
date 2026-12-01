@@ -1,7 +1,7 @@
 /**
- * Structural checks on the CI pipeline (queue item Q6). They cannot prove the workflow runs (the repository has no
- * remote yet — that is stated in the workflow and the runbook); they prove it is wired the way the decisions
- * require, and that it cannot silently fall out of step with `pnpm verify`.
+ * Structural checks on the CI pipeline (queue item Q6). They cannot prove the workflow runs (a run exists since the
+ * push of 2026-12-01, but nobody has read its result — that is stated in the workflow and the runbook); they prove it
+ * is wired the way the decisions require, and that it cannot silently fall out of step with `pnpm verify`.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -110,6 +110,19 @@ describe("workflow covers the whole local gate", () => {
     expect(pkg.scripts["audit:deps"]).toBe("pnpm audit --prod && pnpm audit --audit-level=high");
     expect(uncommented).toMatch(/gitleaks git --redact/);
     expect(uncommented).toContain("fetch-depth: 0");
+  });
+
+  it("the secret scan and the dependency audit are their OWN jobs, so a red one cannot make GitHub skip the quality gate", () => {
+    // A failing step stops every later step of the SAME job. Before 2026-12-01 both checks sat in front of lint, tests,
+    // build and the browser tests, so one advisory (or one scan finding) would have hidden every other result.
+    const jobs = [...uncommented.matchAll(/^ {2}([a-z-]+):\r?\n {4}name: /gm)].map((m) => m[1]);
+    expect(jobs).toEqual(["verify", "secret-scan", "dependency-audit"]);
+    const gate = uncommented.slice(uncommented.indexOf("  verify:"), uncommented.indexOf("  secret-scan:"));
+    expect(gate).not.toContain("gitleaks");
+    expect(gate).not.toContain("audit:deps");
+    const scan = uncommented.slice(uncommented.indexOf("  secret-scan:"), uncommented.indexOf("  dependency-audit:"));
+    expect(scan).toContain("fetch-depth: 0"); // the scan needs the full history
+    expect(scan).toMatch(/gitleaks git --redact/);
   });
 
   it("brings the database stack up and sets it up BEFORE the database tests, and checks drift", () => {
