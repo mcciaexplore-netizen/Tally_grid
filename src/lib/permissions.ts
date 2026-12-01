@@ -10,6 +10,8 @@
  * early, friendly refusals in the service layer. It is never the only guard.
  */
 export const PERMISSIONS = [
+  "accounts.manage",
+  "accounts.view",
   "audit.view",
   "company.update",
   "company.view",
@@ -21,11 +23,17 @@ export const PERMISSIONS = [
   "members.view",
   "roles.manage",
   "roles.view",
+  "vouchers.create",
+  "vouchers.post",
+  "vouchers.reverse",
+  "vouchers.view",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 
 export const PERMISSION_LABELS: Readonly<Record<Permission, string>> = {
+  "accounts.manage": "Create and edit account groups and ledgers",
+  "accounts.view": "View the chart of accounts",
   "audit.view": "View the audit log",
   "company.update": "Edit the company profile",
   "company.view": "View the company profile",
@@ -37,6 +45,10 @@ export const PERMISSION_LABELS: Readonly<Record<Permission, string>> = {
   "members.view": "View the member list",
   "roles.manage": "Create and edit custom roles",
   "roles.view": "View roles and their permissions",
+  "vouchers.create": "Create, edit and discard draft vouchers",
+  "vouchers.post": "Post vouchers to the books",
+  "vouchers.reverse": "Reverse posted vouchers",
+  "vouchers.view": "View vouchers",
 };
 
 export const SYSTEM_ROLE_NAMES = ["Owner", "Admin", "Accountant", "Data Entry", "Viewer", "Auditor"] as const;
@@ -45,10 +57,22 @@ export type SystemRoleName = (typeof SYSTEM_ROLE_NAMES)[number];
 export const SYSTEM_ROLES: Readonly<Record<SystemRoleName, readonly Permission[]>> = {
   Owner: PERMISSIONS,
   Admin: PERMISSIONS.filter((p) => p !== "fy.unlock"),
-  Accountant: ["company.view", "fy.view", "members.view", "roles.view"],
-  "Data Entry": ["company.view", "fy.view"],
-  Viewer: ["company.view", "fy.view", "members.view"],
-  Auditor: ["audit.view", "company.view", "fy.view", "members.view", "roles.view"],
+  Accountant: [
+    "accounts.manage",
+    "accounts.view",
+    "company.view",
+    "fy.view",
+    "members.view",
+    "roles.view",
+    "vouchers.create",
+    "vouchers.post",
+    "vouchers.reverse",
+    "vouchers.view",
+  ],
+  // Maker/checker (provisional, CA-09): Data Entry prepares drafts, somebody else posts them.
+  "Data Entry": ["accounts.view", "company.view", "fy.view", "vouchers.create", "vouchers.view"],
+  Viewer: ["accounts.view", "company.view", "fy.view", "members.view", "vouchers.view"],
+  Auditor: ["accounts.view", "audit.view", "company.view", "fy.view", "members.view", "roles.view", "vouchers.view"],
 };
 
 export function isPermission(value: unknown): value is Permission {

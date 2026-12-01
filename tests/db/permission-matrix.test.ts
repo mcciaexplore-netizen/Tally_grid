@@ -51,10 +51,22 @@ interface Subject {
   fy: string;
   lockedFy: string;
   invitation: string;
+  group: string;
+  otherGroup: string;
+  ledger: string;
+  ledger2: string;
+  draftVoucher: string;
+  postedVoucher: string;
 }
 
 /** Every write function with the permission it requires and a call that can only fail for lack of that permission. */
-const WRITES: { fn: string; permission: Permission; call: (x: Subject) => Promise<[string, unknown[]]> }[] = [
+const WRITES: {
+  fn: string;
+  permission: Permission;
+  call: (x: Subject) => Promise<[string, unknown[]]>;
+  /** What a role that HOLDS the permission gets (default "OK"); a role without it always gets kg_forbidden. */
+  allowed?: string;
+}[] = [
   {
     fn: "update_company_profile",
     permission: "company.update",
@@ -108,6 +120,87 @@ const WRITES: { fn: string; permission: Permission; call: (x: Subject) => Promis
     permission: "members.invite",
     call: async (x) => ["SELECT app.revoke_invitation($1)", [x.invitation]],
   },
+  {
+    fn: "create_account_group",
+    permission: "accounts.manage",
+    call: async () => ["SELECT app.create_account_group('Matrix group', NULL, 'asset')", []],
+  },
+  {
+    fn: "update_account_group",
+    permission: "accounts.manage",
+    call: async (x) => ["SELECT app.update_account_group($1,'Renamed group',NULL)", [x.group]],
+  },
+  {
+    fn: "set_account_group_active",
+    permission: "accounts.manage",
+    call: async (x) => ["SELECT app.set_account_group_active($1,true)", [x.group]],
+  },
+  {
+    fn: "set_ledger_party_kind",
+    permission: "accounts.manage",
+    call: async (x) => ["SELECT app.set_ledger_party_kind($1,'customer')", [x.ledger]],
+  },
+  {
+    fn: "create_ledger",
+    permission: "accounts.manage",
+    call: async (x) => ["SELECT app.create_ledger($1,'Matrix ledger',NULL,NULL)", [x.group]],
+  },
+  {
+    fn: "update_ledger",
+    permission: "accounts.manage",
+    call: async (x) => ["SELECT app.update_ledger($1,$2,'Renamed ledger',NULL,NULL)", [x.ledger, x.otherGroup]],
+  },
+  {
+    fn: "set_ledger_active",
+    permission: "accounts.manage",
+    call: async (x) => ["SELECT app.set_ledger_active($1,true)", [x.ledger]],
+  },
+  {
+    fn: "save_voucher_draft",
+    permission: "vouchers.create",
+    call: async (x) => [
+      "SELECT app.save_voucher_draft(NULL,'journal','2026-06-01',NULL,$1::jsonb,NULL)",
+      [
+        JSON.stringify([
+          { ledger_id: x.ledger, debit: "5.00" },
+          { ledger_id: x.ledger2, credit: "5.00" },
+        ]),
+      ],
+    ],
+  },
+  {
+    fn: "discard_voucher_draft",
+    permission: "vouchers.create",
+    call: async (x) => ["SELECT app.discard_voucher_draft($1)", [x.draftVoucher]],
+  },
+  {
+    fn: "create_replacement_draft",
+    permission: "vouchers.create",
+    call: async (x) => ["SELECT app.create_replacement_draft($1)", [x.postedVoucher]],
+    allowed: "kg_original_not_reversed", // permission passes; the voucher has not been reversed yet
+  },
+  {
+    fn: "post_voucher",
+    permission: "vouchers.post",
+    call: async (x) => ["SELECT app.post_voucher($1)", [x.draftVoucher]],
+  },
+  {
+    fn: "reverse_voucher",
+    permission: "vouchers.reverse",
+    call: async (x) => ["SELECT app.reverse_voucher($1,'matrix reason','2026-06-20')", [x.postedVoucher]],
+  },
+  {
+    fn: "set_voucher_number_format",
+    permission: "company.update",
+    call: async () => ["SELECT app.set_voucher_number_format('journal','J-',3)", []],
+  },
+  {
+    // The company already has groups in this fixture: a holder passes the permission check and meets the emptiness rule.
+    fn: "apply_starter_chart",
+    permission: "accounts.manage",
+    call: async () => ["SELECT app.apply_starter_chart()", []],
+    allowed: "kg_chart_not_empty",
+  },
 ];
 
 async function build(s: Scenario, roleName: SystemRoleName): Promise<Subject & { subject: string }> {
@@ -130,6 +223,55 @@ async function build(s: Scenario, roleName: SystemRoleName): Promise<Subject & {
       [co],
     )
   ).rows[0].id as string;
+  const group = (
+    await s.c.query(
+      "INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'Matrix group A','asset') RETURNING id",
+      [co],
+    )
+  ).rows[0].id as string;
+  const otherGroup = (
+    await s.c.query(
+      "INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'Matrix group B','asset') RETURNING id",
+      [co],
+    )
+  ).rows[0].id as string;
+  const ledger = (
+    await s.c.query(
+      "INSERT INTO app.ledgers (company_id, group_id, name) VALUES ($1,$2,'Matrix ledger seed') RETURNING id",
+      [co, group],
+    )
+  ).rows[0].id as string;
+  const ledger2 = (
+    await s.c.query(
+      "INSERT INTO app.ledgers (company_id, group_id, name) VALUES ($1,$2,'Matrix ledger two') RETURNING id",
+      [co, group],
+    )
+  ).rows[0].id as string;
+  const insertVoucher = async (status: string) => {
+    const posted = status === "posted";
+    const id = (
+      await s.c.query(
+        `INSERT INTO app.vouchers (company_id, voucher_type, voucher_date, status, number, fy_id, posted_at, posted_by)
+         VALUES ($1,'journal','2026-06-01',$2,$3,$4,$5,$6) RETURNING id`,
+        [co, status, posted ? "1" : null, posted ? fy : null, posted ? new Date() : null, posted ? owner.id : null],
+      )
+    ).rows[0].id as string;
+    await s.c.query(
+      "INSERT INTO app.voucher_lines (company_id, voucher_id, line_no, ledger_id, debit) VALUES ($1,$2,1,$3,10)",
+      [co, id, ledger],
+    );
+    await s.c.query(
+      "INSERT INTO app.voucher_lines (company_id, voucher_id, line_no, ledger_id, credit) VALUES ($1,$2,2,$3,10)",
+      [co, id, ledger2],
+    );
+    return id;
+  };
+  const draftVoucher = await insertVoucher("draft");
+  const postedVoucher = await insertVoucher("posted");
+  await s.c.query(
+    "INSERT INTO app.voucher_sequences (company_id, fy_id, voucher_type, last_number) VALUES ($1,$2,'journal',1)",
+    [co, fy],
+  );
   const invitation = (
     await s.c.query(
       "INSERT INTO app.invitations (company_id, email, role_id, token_hash, expires_at, invited_by) VALUES ($1,'pending@example.test',$2,$3, now() + interval '1 day', $4) RETURNING id",
@@ -141,7 +283,22 @@ async function build(s: Scenario, roleName: SystemRoleName): Promise<Subject & {
     [co],
   );
   await s.as(subject.id, co);
-  return { s, co, target: target.id, customRole, fy, lockedFy, invitation, subject: subject.id };
+  return {
+    s,
+    co,
+    target: target.id,
+    customRole,
+    fy,
+    lockedFy,
+    invitation,
+    group,
+    otherGroup,
+    ledger,
+    ledger2,
+    draftVoucher,
+    postedVoucher,
+    subject: subject.id,
+  };
 }
 
 describe("every system role x every write function: allowed exactly when the role holds the permission", () => {
@@ -150,14 +307,22 @@ describe("every system role x every write function: allowed exactly when the rol
     await scenario(async (s) => {
       const x = await build(s, role);
       const [sql, params] = await w.call(x);
-      const expected = SYSTEM_ROLES[role].includes(w.permission) ? "OK" : "kg_forbidden";
+      const expected = SYSTEM_ROLES[role].includes(w.permission) ? (w.allowed ?? "OK") : "kg_forbidden";
       expect(await s.kg(sql, params)).toBe(expected);
     });
   });
 
   it("every catalogue permission that gates a WRITE is exercised above (a new write permission needs a case)", () => {
     const covered = new Set(WRITES.map((w) => w.permission));
-    const readOnly = new Set<Permission>(["audit.view", "company.view", "fy.view", "members.view", "roles.view"]);
+    const readOnly = new Set<Permission>([
+      "accounts.view",
+      "audit.view",
+      "company.view",
+      "fy.view",
+      "members.view",
+      "roles.view",
+      "vouchers.view",
+    ]);
     expect(PERMISSIONS.filter((p) => !covered.has(p) && !readOnly.has(p))).toEqual([]);
   });
 });
@@ -166,6 +331,10 @@ describe("every system role x every protected read: visible exactly when the rol
   const READS: { what: string; permission: Permission; sql: string }[] = [
     { what: "audit log", permission: "audit.view", sql: "SELECT count(*)::int AS n FROM app.audit_log" },
     { what: "financial years", permission: "fy.view", sql: "SELECT count(*)::int AS n FROM app.financial_years" },
+    { what: "account groups", permission: "accounts.view", sql: "SELECT count(*)::int AS n FROM app.account_groups" },
+    { what: "ledgers", permission: "accounts.view", sql: "SELECT count(*)::int AS n FROM app.ledgers" },
+    { what: "vouchers", permission: "vouchers.view", sql: "SELECT count(*)::int AS n FROM app.vouchers" },
+    { what: "voucher lines", permission: "vouchers.view", sql: "SELECT count(*)::int AS n FROM app.voucher_lines" },
     {
       what: "other members' rows",
       permission: "members.view",

@@ -8,6 +8,10 @@ const SECTIONS: { href: string; label: string; needs: Permission }[] = [
   { href: "/members", label: "Members", needs: "members.view" },
   { href: "/roles", label: "Roles", needs: "roles.view" },
   { href: "/financial-years", label: "Financial years", needs: "fy.view" },
+  { href: "/accounts", label: "Accounts", needs: "accounts.view" },
+  { href: "/parties", label: "Parties", needs: "accounts.view" },
+  { href: "/vouchers", label: "Vouchers", needs: "vouchers.view" },
+  { href: "/reports", label: "Reports", needs: "vouchers.view" },
   { href: "/audit", label: "Audit log", needs: "audit.view" },
 ];
 
@@ -22,7 +26,8 @@ export function CompanyNav({
 }: {
   companyId: string;
   permissions: readonly Permission[];
-  current: "" | "/members" | "/roles" | "/financial-years" | "/audit";
+  current:
+    "" | "/members" | "/roles" | "/financial-years" | "/accounts" | "/parties" | "/vouchers" | "/reports" | "/audit";
 }) {
   return (
     <nav aria-label="Company sections" className="-mx-4 sm:mx-0">

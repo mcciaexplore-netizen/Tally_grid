@@ -40,6 +40,118 @@ const TENANT_TABLES: Record<string, Entry> = {
       );
     },
   },
+  account_groups: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await s.c.query("INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'Matrix group','asset')", [
+        co,
+      ]);
+    },
+  },
+  ledgers: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      const { rows } = await s.c.query<{ id: string }>(
+        "INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'Matrix ledger group','asset') RETURNING id",
+        [co],
+      );
+      await s.c.query("INSERT INTO app.ledgers (company_id, group_id, name) VALUES ($1,$2,'Matrix ledger')", [
+        co,
+        rows[0]!.id,
+      ]);
+    },
+  },
+  vouchers: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await s.c.query(
+        "INSERT INTO app.vouchers (company_id, voucher_type, voucher_date) VALUES ($1,'journal','2026-06-01')",
+        [co],
+      );
+    },
+  },
+  voucher_lines: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      const g = (
+        await s.c.query(
+          "INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'Matrix lines group','asset') RETURNING id",
+          [co],
+        )
+      ).rows[0].id as string;
+      const l = (
+        await s.c.query(
+          "INSERT INTO app.ledgers (company_id, group_id, name) VALUES ($1,$2,'Matrix lines ledger') RETURNING id",
+          [co, g],
+        )
+      ).rows[0].id as string;
+      const v = (
+        await s.c.query(
+          "INSERT INTO app.vouchers (company_id, voucher_type, voucher_date) VALUES ($1,'journal','2026-06-02') RETURNING id",
+          [co],
+        )
+      ).rows[0].id as string;
+      await s.c.query(
+        "INSERT INTO app.voucher_lines (company_id, voucher_id, line_no, ledger_id, debit) VALUES ($1,$2,1,$3,1)",
+        [co, v, l],
+      );
+    },
+  },
+  voucher_reversals: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co, owner) => {
+      await s.admin();
+      const mk = async (d: string) =>
+        (
+          await s.c.query(
+            "INSERT INTO app.vouchers (company_id, voucher_type, voucher_date) VALUES ($1,'journal',$2) RETURNING id",
+            [co, d],
+          )
+        ).rows[0].id as string;
+      const [a, b] = [await mk("2026-06-03"), await mk("2026-06-04")];
+      await s.c.query(
+        "INSERT INTO app.voucher_reversals (company_id, original_id, reversal_id, reason, reversed_by) VALUES ($1,$2,$3,'matrix reason',$4)",
+        [co, a, b, owner],
+      );
+    },
+  },
+  voucher_sequences: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      const fy = (
+        await s.c.query(
+          "INSERT INTO app.financial_years (company_id, label, start_date, end_date) VALUES ($1,'seq','2030-04-01','2031-03-31') RETURNING id",
+          [co],
+        )
+      ).rows[0].id as string;
+      await s.c.query(
+        "INSERT INTO app.voucher_sequences (company_id, fy_id, voucher_type, last_number) VALUES ($1,$2,'journal',1)",
+        [co, fy],
+      );
+    },
+  },
+  voucher_number_formats: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await s.c.query(
+        "INSERT INTO app.voucher_number_formats (company_id, voucher_type, prefix, min_digits) VALUES ($1,'journal','J-',3)",
+        [co],
+      );
+    },
+  },
   invitations: {
     col: "company_id",
     userScopedRows: 0,

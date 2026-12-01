@@ -36,6 +36,14 @@ function totp(secret, atMs = Date.now()) {
   return String(n % 1_000_000).padStart(6, "0");
 }
 
+async function hasVerifiedFactor(email) {
+  const list = await authAdmin("GET", "/admin/users?page=1&per_page=1000");
+  const user = (list.json.users ?? []).find((u) => u.email === email);
+  if (!user) return false;
+  const factors = await authAdmin("GET", `/admin/users/${user.id}/factors`);
+  return (Array.isArray(factors.json) ? factors.json : []).some((f) => f.status === "verified");
+}
+
 async function enrol(email) {
   const list = await authAdmin("GET", "/admin/users?page=1&per_page=1000");
   const user = (list.json.users ?? []).find((u) => u.email === email);
@@ -78,13 +86,14 @@ try {
     console.log(`${totp(secret)}   (valid for about ${30 - (Math.floor(Date.now() / 1000) % 30)} more seconds)`);
   } else if (cmd === "login") {
     // One command that answers "what do I type?": e-mail, password, and the current code where one is asked for.
-    const secrets = read();
-    if (
-      !secrets[DEMO_USERS.find((u) => u.key === "alice").email] ||
-      !secrets[DEMO_USERS.find((u) => u.key === "bob").email]
-    ) {
-      for (const key of ["alice", "bob"]) await enrol(DEMO_USERS.find((u) => u.key === key).email);
+    // A cached seed is only trusted while Auth still holds a VERIFIED factor for the user: after a database reset the
+    // cache file outlives the factors, and a stale seed would produce codes Auth rejects.
+    const stale = [];
+    for (const key of ["alice", "bob"]) {
+      const email = DEMO_USERS.find((u) => u.key === key).email;
+      if (!read()[email] || !(await hasVerifiedFactor(email))) stale.push(email);
     }
+    for (const email of stale) await enrol(email);
     const codes = read();
     const left = 30 - (Math.floor(Date.now() / 1000) % 30);
     const line = "-".repeat(78);

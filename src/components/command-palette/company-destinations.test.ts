@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { PERMISSIONS, SYSTEM_ROLES } from "@/lib/permissions";
+import { COMPANY_DESTINATION_ENTRIES, companyDestinations } from "./company-destinations";
+
+const COMPANY = "0b8c4a7e-3d52-4f0a-9d63-1f2e3a4b5c6d";
+const labelsFor = (permissions: readonly string[]) => companyDestinations(COMPANY, permissions).map((d) => d.label);
+
+describe("companyDestinations", () => {
+  it("offers everything to a holder of every permission, in display order", () => {
+    expect(labelsFor(PERMISSIONS)).toEqual([
+      "Overview",
+      "Members",
+      "Roles",
+      "Financial years",
+      "Accounts",
+      "Parties",
+      "Vouchers",
+      "Reports",
+      "Audit log",
+      "Day Book",
+      "Ledger statement",
+      "Trial Balance",
+      "New voucher: Payment",
+      "New voucher: Receipt",
+      "New voucher: Contra",
+      "New voucher: Journal",
+    ]);
+  });
+
+  it("offers nothing without permissions", () => {
+    expect(companyDestinations(COMPANY, [])).toEqual([]);
+  });
+
+  it("hides what a Viewer may not open and offers no voucher creation", () => {
+    const labels = labelsFor(SYSTEM_ROLES.Viewer);
+    expect(labels).toEqual([
+      "Overview",
+      "Members",
+      "Financial years",
+      "Accounts",
+      "Parties",
+      "Vouchers",
+      "Reports",
+      "Day Book",
+      "Ledger statement",
+      "Trial Balance",
+    ]);
+    expect(labels).not.toContain("Roles");
+    expect(labels).not.toContain("Audit log");
+  });
+
+  it("offers voucher creation to holders of vouchers.create only", () => {
+    expect(labelsFor(SYSTEM_ROLES["Data Entry"])).toEqual(
+      expect.arrayContaining([
+        "New voucher: Payment",
+        "New voucher: Receipt",
+        "New voucher: Contra",
+        "New voucher: Journal",
+      ]),
+    );
+    expect(labelsFor(SYSTEM_ROLES.Auditor).some((l) => l.startsWith("New voucher"))).toBe(false);
+    // vouchers.view alone does not allow creating.
+    expect(labelsFor(["vouchers.view"]).some((l) => l.startsWith("New voucher"))).toBe(false);
+  });
+
+  it("shows the audit log only to audit.view and Roles only to roles.view", () => {
+    expect(labelsFor(["audit.view"])).toEqual(["Audit log"]);
+    expect(labelsFor(["roles.view"])).toEqual(["Roles"]);
+    expect(labelsFor(["members.manage"])).toEqual([]);
+  });
+
+  it("builds paths inside the company, with the voucher type in the query string", () => {
+    const byLabel = new Map(companyDestinations(COMPANY, PERMISSIONS).map((d) => [d.label, d.href]));
+    expect(byLabel.get("Overview")).toBe(`/companies/${COMPANY}`);
+    expect(byLabel.get("Members")).toBe(`/companies/${COMPANY}/members`);
+    expect(byLabel.get("Trial Balance")).toBe(`/companies/${COMPANY}/reports/trial-balance`);
+    expect(byLabel.get("New voucher: Contra")).toBe(`/companies/${COMPANY}/vouchers/new?type=contra`);
+  });
+
+  it("gives every destination a unique id and a safe internal href", () => {
+    const all = companyDestinations(COMPANY, PERMISSIONS);
+    expect(new Set(all.map((d) => d.id)).size).toBe(all.length);
+    for (const d of all) expect(d.href.startsWith(`/companies/${COMPANY}`)).toBe(true);
+  });
+
+  it("refuses an id that is not a UUID", () => {
+    for (const bad of ["", "new", "../x", "123", `${COMPANY}/../..`, "javascript:alert(1)"]) {
+      expect(companyDestinations(bad, PERMISSIONS)).toEqual([]);
+    }
+  });
+
+  it("accepts the permission list as any iterable (a Set from the server)", () => {
+    expect(companyDestinations(COMPANY, new Set(["company.view"])).map((d) => d.label)).toEqual(["Overview"]);
+  });
+});
+
+describe("company-nav drift guard", () => {
+  it("offers every section of the company tab bar with the same label, path and permission", () => {
+    const source = readFileSync(path.resolve(__dirname, "../../app/companies/_components/company-nav.tsx"), "utf8");
+    const sections = [
+      ...source.matchAll(/\{\s*href:\s*"([^"]*)",\s*label:\s*"([^"]+)",\s*needs:\s*"([^"]+)"\s*\}/g),
+    ].map((m) => ({ path: m[1], label: m[2], needs: m[3] }));
+    expect(sections.length).toBeGreaterThanOrEqual(8);
+    for (const section of sections) {
+      expect(
+        COMPANY_DESTINATION_ENTRIES.some(
+          (e) => e.path === section.path && e.label === section.label && e.needs === section.needs,
+        ),
+        `company-nav section "${section.label}" (${section.path || "/"}, ${section.needs}) is missing from the command palette: update src/components/command-palette/company-destinations.ts`,
+      ).toBe(true);
+    }
+  });
+});

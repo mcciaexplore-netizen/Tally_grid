@@ -1,7 +1,7 @@
 // Khata Grid - Prisma schema. Mirrors the tables for typing; Prisma Migrate applies the SQL in prisma/migrations.
 // Everything Prisma cannot model (CHECK constraints, exclusion constraints, triggers, RLS, grants, functions,
 // domains) is hand-written SQL inside those migration files (D-003). Tables: users, companies, roles, memberships
-// (Phase 0B, D-023); audit_log, financial_years, invitations (Phase 1A, D-039..D-042). The application never
+// (Phase 0B, D-023); audit_log, financial_years, invitations (Phase 1A, D-039..D-042); account_groups, ledgers (Phase 1B, D-051); vouchers and posting (Phase 1C, D-053). The application never
 // writes these through Prisma models: writes are SECURITY DEFINER functions called with tagged raw SQL (D-040).
 // Money columns, when they arrive, use the `app.money_amount` domain (docs/money.md).
 
@@ -30,19 +30,23 @@ model User {
 }
 
 model Company {
-  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name           String
-  legalName      String?         @map("legal_name")
-  baseCurrency   String          @default("INR") @map("base_currency")
+  id                   String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                 String
+  legalName            String?               @map("legal_name")
+  baseCurrency         String                @default("INR") @map("base_currency")
   /// Financial-year start month (4 = April for India). Year-end policy is Q-005 and is not decided here.
-  fyStartMonth   Int             @default(4) @map("fy_start_month") @db.SmallInt
-  booksBeginDate DateTime?       @map("books_begin_date") @db.Date
-  isActive       Boolean         @default(true) @map("is_active")
-  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  roles          Role[]
-  memberships    Membership[]
-  financialYears FinancialYear[]
-  invitations    Invitation[]
+  fyStartMonth         Int                   @default(4) @map("fy_start_month") @db.SmallInt
+  booksBeginDate       DateTime?             @map("books_begin_date") @db.Date
+  isActive             Boolean               @default(true) @map("is_active")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  roles                Role[]
+  memberships          Membership[]
+  financialYears       FinancialYear[]
+  accountGroups        AccountGroup[]
+  ledgers              Ledger[]
+  vouchers             Voucher[]
+  voucherNumberFormats VoucherNumberFormat[]
+  invitations          Invitation[]
 
   @@map("companies")
   @@schema("app")
@@ -111,23 +115,171 @@ model AuditLog {
 
 /// States open | locked only (Q-005 owns `closed`). Overlap is excluded by a GiST constraint (INV-08, D-042).
 model FinancialYear {
-  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  companyId       String    @map("company_id") @db.Uuid
-  label           String
-  startDate       DateTime  @map("start_date") @db.Date
-  endDate         DateTime  @map("end_date") @db.Date
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId        String            @map("company_id") @db.Uuid
+  label            String
+  startDate        DateTime          @map("start_date") @db.Date
+  endDate          DateTime          @map("end_date") @db.Date
   /// open | locked (CHECK financial_years_status_valid)
-  status          String    @default("open")
-  statusReason    String?   @map("status_reason")
-  statusChangedAt DateTime? @map("status_changed_at") @db.Timestamptz(6)
-  statusChangedBy String?   @map("status_changed_by") @db.Uuid
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy       String?   @map("created_by") @db.Uuid
-  company         Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  status           String            @default("open")
+  statusReason     String?           @map("status_reason")
+  statusChangedAt  DateTime?         @map("status_changed_at") @db.Timestamptz(6)
+  statusChangedBy  String?           @map("status_changed_by") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String?           @map("created_by") @db.Uuid
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  vouchers         Voucher[]
+  voucherSequences VoucherSequence[]
 
   @@unique([companyId, id])
   @@unique([companyId, label])
   @@map("financial_years")
+  @@schema("app")
+}
+
+/// A tree of account groups per company (Phase 1B, D-051). `nature` is the class of the whole branch; a child has its
+/// parent's class (trigger account_groups_guard). Never deleted, only deactivated. The starter set is PROVISIONAL (CA-05).
+model AccountGroup {
+  id        String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String         @map("company_id") @db.Uuid
+  parentId  String?        @map("parent_id") @db.Uuid
+  name      String
+  /// asset | liability | income | expense (CHECK account_groups_nature_valid)
+  nature    String
+  isSystem  Boolean        @default(false) @map("is_system")
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?        @map("created_by") @db.Uuid
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent    AccountGroup?  @relation("GroupTree", fields: [companyId, parentId], references: [companyId, id], onDelete: Restrict, map: "account_groups_parent_fkey")
+  children  AccountGroup[] @relation("GroupTree")
+  ledgers   Ledger[]
+
+  @@unique([companyId, id])
+  @@index([companyId, parentId], map: "account_groups_company_parent_idx")
+  @@map("account_groups")
+  @@schema("app")
+}
+
+/// A ledger sits in exactly one group. NO amount of any kind (opening balances are Q-017). Never deleted.
+model Ledger {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId    String        @map("company_id") @db.Uuid
+  groupId      String        @map("group_id") @db.Uuid
+  name         String
+  code         String?
+  description  String?
+  /// customer | supplier | null: a friendly view over ledgers (D-054); changes no accounting
+  partyKind    String?       @map("party_kind")
+  isActive     Boolean       @default(true) @map("is_active")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?       @map("created_by") @db.Uuid
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  group        AccountGroup  @relation(fields: [companyId, groupId], references: [companyId, id], onDelete: Restrict, map: "ledgers_group_fkey")
+  voucherLines VoucherLine[]
+
+  @@unique([companyId, id])
+  @@index([companyId, groupId], map: "ledgers_company_group_idx")
+  @@index([companyId, partyKind], map: "ledgers_company_party_idx")
+  @@map("ledgers")
+  @@schema("app")
+}
+
+/// Vouchers (Phase 1C, D-053). Draft | posted | discarded. A posted or discarded voucher is immutable (trigger
+/// vouchers_guard); numbers are assigned at posting. Four types with manual amounts only (Q-006b is open).
+model Voucher {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId           String            @map("company_id") @db.Uuid
+  /// payment | receipt | contra | journal (CHECK vouchers_type_valid)
+  voucherType         String            @map("voucher_type")
+  voucherDate         DateTime          @map("voucher_date") @db.Date
+  fyId                String?           @map("fy_id") @db.Uuid
+  number              String?
+  narration           String?
+  /// draft | posted | discarded (CHECK vouchers_status_valid)
+  status              String            @default("draft")
+  replacesVoucherId   String?           @map("replaces_voucher_id") @db.Uuid
+  idempotencyKey      String?           @map("idempotency_key")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy           String?           @map("created_by") @db.Uuid
+  postedAt            DateTime?         @map("posted_at") @db.Timestamptz(6)
+  postedBy            String?           @map("posted_by") @db.Uuid
+  discardedAt         DateTime?         @map("discarded_at") @db.Timestamptz(6)
+  discardedBy         String?           @map("discarded_by") @db.Uuid
+  company             Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  financialYear       FinancialYear?    @relation(fields: [companyId, fyId], references: [companyId, id], onDelete: Restrict, map: "vouchers_fy_fkey")
+  replaces            Voucher?          @relation("Replacement", fields: [companyId, replacesVoucherId], references: [companyId, id], onDelete: Restrict, map: "vouchers_replaces_fkey")
+  replacements        Voucher[]         @relation("Replacement")
+  lines               VoucherLine[]
+  reversalsAsOriginal VoucherReversal[] @relation("ReversalOriginal")
+  reversalsAsReversal VoucherReversal[] @relation("ReversalVoucher")
+
+  @@unique([companyId, id])
+  @@index([companyId, status, voucherDate(sort: Desc), id], map: "vouchers_company_status_date_idx")
+  @@index([companyId, fyId, voucherType], map: "vouchers_company_fy_type_idx")
+  @@map("vouchers")
+  @@schema("app")
+}
+
+/// One side per line (CHECK voucher_lines_one_side). debit/credit use the app.money_amount domain (2 decimals,
+/// never rounded); they are read and written only through decimal STRINGS in SQL, never through Prisma models.
+model VoucherLine {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  companyId String  @map("company_id") @db.Uuid
+  voucherId String  @map("voucher_id") @db.Uuid
+  lineNo    Int     @map("line_no")
+  ledgerId  String  @map("ledger_id") @db.Uuid
+  debit     Decimal @default(0) @db.Decimal
+  credit    Decimal @default(0) @db.Decimal
+  narration String?
+  voucher   Voucher @relation(fields: [companyId, voucherId], references: [companyId, id], onDelete: Restrict, map: "voucher_lines_voucher_fkey")
+  ledger    Ledger  @relation(fields: [companyId, ledgerId], references: [companyId, id], onDelete: Restrict, map: "voucher_lines_ledger_fkey")
+
+  @@unique([voucherId, lineNo], map: "voucher_lines_voucher_line_key")
+  @@index([companyId, ledgerId, voucherId], map: "voucher_lines_company_ledger_idx")
+  @@map("voucher_lines")
+  @@schema("app")
+}
+
+/// Append-only. The original voucher is never modified: "reversed" is derived from this table.
+model VoucherReversal {
+  companyId  String   @map("company_id") @db.Uuid
+  originalId String   @id @map("original_id") @db.Uuid
+  reversalId String   @unique(map: "voucher_reversals_reversal_key") @map("reversal_id") @db.Uuid
+  reason     String
+  reversedBy String   @map("reversed_by") @db.Uuid
+  reversedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("reversed_at") @db.Timestamptz(6)
+  original   Voucher  @relation("ReversalOriginal", fields: [companyId, originalId], references: [companyId, id], onDelete: Restrict, map: "voucher_reversals_original_fkey")
+  reversal   Voucher  @relation("ReversalVoucher", fields: [companyId, reversalId], references: [companyId, id], onDelete: Restrict, map: "voucher_reversals_reversal_fkey")
+
+  @@index([companyId], map: "voucher_reversals_company_idx")
+  @@map("voucher_reversals")
+  @@schema("app")
+}
+
+/// Gapless counter per company, financial year and voucher type (provisional numbering, Q-008).
+model VoucherSequence {
+  companyId     String        @map("company_id") @db.Uuid
+  fyId          String        @map("fy_id") @db.Uuid
+  voucherType   String        @map("voucher_type")
+  lastNumber    BigInt        @map("last_number")
+  financialYear FinancialYear @relation(fields: [companyId, fyId], references: [companyId, id], onDelete: Restrict, map: "voucher_sequences_fy_fkey")
+
+  @@id([companyId, fyId, voucherType])
+  @@map("voucher_sequences")
+  @@schema("app")
+}
+
+/// Prefix and minimum digits for FUTURE voucher numbers (provisional, Q-008). No row = "" and 1.
+model VoucherNumberFormat {
+  companyId   String  @map("company_id") @db.Uuid
+  voucherType String  @map("voucher_type")
+  prefix      String  @default("")
+  minDigits   Int     @default(1) @map("min_digits")
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Restrict, map: "voucher_number_formats_company_fkey")
+
+  @@id([companyId, voucherType])
+  @@map("voucher_number_formats")
   @@schema("app")
 }
 

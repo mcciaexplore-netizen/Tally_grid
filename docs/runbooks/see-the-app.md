@@ -6,7 +6,7 @@
 1. Start **Docker Desktop** and wait until it says it is running.
 2. In a terminal at the project folder: `pnpm install --frozen-lockfile` (first time only).
 3. `pnpm db:up` then `pnpm db:setup` then `pnpm db:seed` (creates two demo companies and three demo users).
-4. `pnpm db:demo-login` (enrols the demo Owners for two-step verification if needed and prints the sign-in details; safe to run again).
+4. `pnpm db:seed-books` (demo books for Sharma Traders: ledgers, eleven posted vouchers, one corrected by reversal and replacement, one draft). Then `pnpm db:demo-login` (enrols the demo Owners for two-step verification if needed and prints the sign-in details; safe to run again).
 
 ## Every time
 5. `pnpm dev` and open **http://localhost:3000**.
@@ -24,4 +24,5 @@
 - Header link **Two-step verification**: the MFA page. Try signing in as carol and as alice to see how the same company looks with different permissions.
 
 ## If something does not work
+- **`pnpm dev` crashes with "Cache corruption detected" or a Turbopack panic:** stop every `pnpm dev`, delete the folder `.next` in the project, and start ONE `pnpm dev` again. The on-disk development cache is switched off in `next.config.ts` (`turbopackFileSystemCacheForDev: false`) so this should not recur; keep a single dev server per project folder and do not run two at once.
 `pnpm db:ps` shows whether the database and Auth are up; `pnpm db:reset && pnpm db:up && pnpm db:setup && pnpm db:seed && pnpm db:demo-mfa enrol` rebuilds the local data from empty (local demo data only).

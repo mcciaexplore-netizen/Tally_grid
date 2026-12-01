@@ -88,6 +88,8 @@ describe("row-change capture (AC-6)", () => {
       const { rows } = await s.c.query<{ tbl: string }>(
         `SELECT c.relname AS tbl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relkind = 'r' AND c.relname <> 'audit_log'
+            -- the voucher counter is a derived value: every number it hands out is recorded in the audited voucher UPDATE
+            AND c.relname <> 'voucher_sequences'
             AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'audit_capture' AND NOT t.tgisinternal)
           ORDER BY 1`,
       );

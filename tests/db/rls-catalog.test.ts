@@ -34,14 +34,21 @@ describe("row-level security is enabled and forced on every application table", 
         WHERE n.nspname = 'app' AND c.relkind IN ('r','p','v','m','f') ORDER BY 1`,
     );
     expect(rows.map((r) => r.relname)).toEqual([
+      "account_groups",
       "audit_log",
       "auth_settings",
       "companies",
       "financial_years",
       "invitations",
+      "ledgers",
       "memberships",
       "roles",
       "users",
+      "voucher_lines",
+      "voucher_number_formats",
+      "voucher_reversals",
+      "voucher_sequences",
+      "vouchers",
     ]);
   });
 
@@ -66,7 +73,7 @@ describe("row-level security is enabled and forced on every application table", 
     const { rows } = await admin.query<{ tablename: string; policyname: string; roles: string[] }>(
       "SELECT tablename, policyname, roles::text[] AS roles FROM pg_policies WHERE schemaname = 'app' ORDER BY 1, 2",
     );
-    expect(rows.length).toBe(30);
+    expect(rows.length).toBe(57);
     for (const r of rows) {
       const expected = /_definer(_|$)/.test(r.policyname) ? ["app_definer"] : ["app_runtime"];
       expect(r.roles, `${r.tablename}.${r.policyname}`).toEqual(expected);
@@ -88,6 +95,10 @@ describe("row-level security is enabled and forced on every application table", 
       "SELECT tablename || '.' || policyname || ':' || cmd AS p FROM pg_policies WHERE schemaname = 'app' ORDER BY 1",
     );
     expect(rows.map((r) => r.p)).toEqual([
+      "account_groups.account_groups_definer_insert:INSERT",
+      "account_groups.account_groups_definer_select:SELECT",
+      "account_groups.account_groups_definer_update:UPDATE",
+      "account_groups.account_groups_select_company:SELECT",
       "audit_log.audit_log_insert_definer:INSERT",
       "audit_log.audit_log_select_company:SELECT",
       "auth_settings.auth_settings_definer_read:SELECT",
@@ -104,6 +115,10 @@ describe("row-level security is enabled and forced on every application table", 
       "invitations.invitations_definer_select:SELECT",
       "invitations.invitations_definer_update:UPDATE",
       "invitations.invitations_select_company:SELECT",
+      "ledgers.ledgers_definer_insert:INSERT",
+      "ledgers.ledgers_definer_select:SELECT",
+      "ledgers.ledgers_definer_update:UPDATE",
+      "ledgers.ledgers_select_company:SELECT",
       "memberships.memberships_definer_insert:INSERT",
       "memberships.memberships_definer_read:SELECT",
       "memberships.memberships_definer_update:UPDATE",
@@ -118,6 +133,25 @@ describe("row-level security is enabled and forced on every application table", 
       "users.users_select_company_members:SELECT",
       "users.users_select_self:SELECT",
       "users.users_update_self:UPDATE",
+      "voucher_lines.voucher_lines_definer_delete:DELETE",
+      "voucher_lines.voucher_lines_definer_insert:INSERT",
+      "voucher_lines.voucher_lines_definer_select:SELECT",
+      "voucher_lines.voucher_lines_select_company:SELECT",
+      "voucher_number_formats.voucher_number_formats_definer_insert:INSERT",
+      "voucher_number_formats.voucher_number_formats_definer_select:SELECT",
+      "voucher_number_formats.voucher_number_formats_definer_update:UPDATE",
+      "voucher_number_formats.voucher_number_formats_select_company:SELECT",
+      "voucher_reversals.voucher_reversals_definer_insert:INSERT",
+      "voucher_reversals.voucher_reversals_definer_select:SELECT",
+      "voucher_reversals.voucher_reversals_select_company:SELECT",
+      "voucher_sequences.voucher_sequences_definer_insert:INSERT",
+      "voucher_sequences.voucher_sequences_definer_select:SELECT",
+      "voucher_sequences.voucher_sequences_definer_update:UPDATE",
+      "voucher_sequences.voucher_sequences_select_company:SELECT",
+      "vouchers.vouchers_definer_insert:INSERT",
+      "vouchers.vouchers_definer_select:SELECT",
+      "vouchers.vouchers_definer_update:UPDATE",
+      "vouchers.vouchers_select_company:SELECT",
     ]);
   });
 });

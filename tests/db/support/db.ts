@@ -225,7 +225,18 @@ export async function createFixture(): Promise<Fixture> {
         [companies, users, [...users, ...companies, f.systemRole, f.roleX, f.roleY]],
       );
       await c.query("DELETE FROM app.invitations WHERE company_id = ANY($1::uuid[])", [companies]);
-      await c.query("DELETE FROM app.financial_years WHERE company_id = ANY($1::uuid[])", [companies]);
+      for (const table of [
+        "voucher_lines",
+        "voucher_reversals",
+        "voucher_sequences",
+        "voucher_number_formats",
+        "vouchers",
+        "ledgers",
+        "account_groups",
+        "financial_years",
+      ]) {
+        await c.query(`DELETE FROM app.${table} WHERE company_id = ANY($1::uuid[])`, [companies]);
+      }
       await c.query("DELETE FROM app.memberships WHERE company_id = ANY($1::uuid[]) OR user_id = ANY($2::uuid[])", [
         companies,
         users,

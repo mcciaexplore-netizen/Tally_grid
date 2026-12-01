@@ -18,41 +18,71 @@ const q = async <T = Record<string, unknown>>(sql: string, params: unknown[] = [
   (await admin.query(sql, params)).rows as T[];
 
 const TABLES = [
+  "account_groups",
   "audit_log",
   "auth_settings",
   "companies",
   "financial_years",
   "invitations",
+  "ledgers",
   "memberships",
   "roles",
   "users",
+  "voucher_lines",
+  "voucher_number_formats",
+  "voucher_reversals",
+  "voucher_sequences",
+  "vouchers",
 ];
 
 /** The reviewed SECURITY DEFINER functions (SD-04). A new one fails the review gate below until it is added HERE
  *  after the same review (owner app_definer, empty search_path, no dynamic SQL, EXECUTE only where listed). */
 const DEFINER_FUNCTIONS = [
   "accept_invitation",
+  "apply_starter_chart",
   "audit_capture",
   "change_member_role",
   "configure_identity",
+  "create_account_group",
   "create_company",
   "create_custom_role",
   "create_financial_year",
   "create_invitation",
+  "create_ledger",
+  "create_replacement_draft",
   "current_user_id",
+  "discard_voucher_draft",
   "has_permission",
   "is_member",
   "mfa_satisfied",
+  "post_voucher",
+  "post_voucher_core",
   "record_audit_event",
+  "reverse_voucher",
   "revoke_invitation",
+  "save_voucher_draft",
+  "set_account_group_active",
   "set_financial_year_status",
+  "set_ledger_active",
+  "set_ledger_party_kind",
   "set_member_status",
+  "set_voucher_number_format",
+  "update_account_group",
   "update_company_profile",
   "update_custom_role",
+  "update_ledger",
   "verified_claims",
+  "vouchers_assert_balanced",
 ];
 /** Definer functions the application role may NOT call (trigger function, operations entry point, internal verification). */
-const INTERNAL_DEFINER_FUNCTIONS = ["audit_capture", "configure_identity", "mfa_satisfied", "verified_claims"];
+const INTERNAL_DEFINER_FUNCTIONS = [
+  "audit_capture",
+  "configure_identity",
+  "mfa_satisfied",
+  "post_voucher_core",
+  "verified_claims",
+  "vouchers_assert_balanced",
+];
 /** Read-only definer functions (no data change allowed in their source). */
 const READ_ONLY_DEFINER_FUNCTIONS = [
   "current_user_id",
@@ -60,6 +90,7 @@ const READ_ONLY_DEFINER_FUNCTIONS = [
   "is_member",
   "mfa_satisfied",
   "verified_claims",
+  "vouchers_assert_balanced",
 ];
 /** Functions the application role may call. */
 const RUNTIME_FUNCTIONS = DEFINER_FUNCTIONS.filter((f) => !INTERNAL_DEFINER_FUNCTIONS.includes(f))
@@ -187,14 +218,21 @@ describe("least-privilege matrix for app_runtime (SD-05)", () => {
     }
     // Everything is read-only for the application role except the user's own row at first sign-in (SD-05).
     expect(granted).toEqual({
+      account_groups: ["SELECT"],
       audit_log: ["SELECT"],
       auth_settings: [], // no grant at all: the key material is invisible to the application role
       companies: ["SELECT"],
       financial_years: ["SELECT"],
       invitations: [], // column-level SELECT only (token_hash excluded), pinned below
+      ledgers: ["SELECT"],
       memberships: ["SELECT"],
       roles: ["SELECT"],
       users: ["SELECT", "INSERT"],
+      voucher_lines: ["SELECT"],
+      voucher_number_formats: ["SELECT"],
+      voucher_reversals: ["SELECT"],
+      voucher_sequences: ["SELECT"],
+      vouchers: ["SELECT"],
     });
   });
 
@@ -294,14 +332,22 @@ describe("nothing is exposed to Supabase API roles or PUBLIC (D-004, SD-06)", ()
     }
     // Table-level privileges of the definer role: exactly what its reviewed functions need, never DELETE/TRUNCATE.
     expect(byTable).toEqual({
+      account_groups: ["INSERT", "SELECT"],
       audit_log: ["INSERT"],
       auth_settings: ["SELECT"],
       companies: ["INSERT", "SELECT"],
       financial_years: ["INSERT", "SELECT"],
       invitations: ["INSERT", "SELECT"],
+      ledgers: ["INSERT", "SELECT"],
       memberships: ["INSERT", "SELECT"],
       roles: ["INSERT", "SELECT"],
       users: ["SELECT"],
+      // DELETE on voucher_lines exists only to replace the lines of a DRAFT; the trigger refuses it for any posted voucher.
+      voucher_lines: ["DELETE", "INSERT", "SELECT"],
+      voucher_number_formats: ["INSERT", "SELECT"],
+      voucher_reversals: ["INSERT", "SELECT"],
+      voucher_sequences: ["INSERT", "SELECT"],
+      vouchers: ["INSERT", "SELECT"],
     });
   });
 });
@@ -382,7 +428,7 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
       // verified_claims are internal (nobody but their owner); everything else is for the application role.
       const expected = ["audit_capture", "configure_identity"].includes(f.name)
         ? "{app_definer=X/app_definer,app_owner=X/app_definer}"
-        : ["mfa_satisfied", "verified_claims"].includes(f.name)
+        : ["mfa_satisfied", "verified_claims", "post_voucher_core", "vouchers_assert_balanced"].includes(f.name)
           ? "{app_definer=X/app_definer}"
           : "{app_definer=X/app_definer,app_runtime=X/app_definer}";
       expect(f.acl, f.name).toBe(expected);
@@ -390,8 +436,9 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
       expect(f.src, `${f.name}: every FROM/JOIN is schema-qualified`).not.toMatch(
         /(?<!DISTINCT\s)\b(FROM|JOIN)\s+(?!"app"\.)/i,
       ); // `IS DISTINCT FROM` is a comparison, not a table reference
+      // `ON CONFLICT ... DO UPDATE SET` has no table of its own: it acts on the (schema-qualified) INSERT target.
       expect(f.src, `${f.name}: every write is schema-qualified`).not.toMatch(
-        /\b(INSERT\s+INTO|DELETE\s+FROM)\s+(?!"app"\.)|(?<!FOR\s)\bUPDATE\s+(?!"app"\.)/i,
+        /\b(INSERT\s+INTO|DELETE\s+FROM)\s+(?!"app"\.)|(?<!FOR\s)(?<!DO\s)\bUPDATE\s+(?!"app"\.)/i,
       );
       expect(f.args, `${f.name}: identity comes from the context, not a parameter`).not.toMatch(
         /actor|current_user|acting/i,
@@ -420,6 +467,11 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
               has_table_privilege('app_definer','app.roles','DELETE,TRUNCATE') AS roles_destroy,
               has_table_privilege('app_definer','app.financial_years','DELETE,TRUNCATE') AS fy_destroy,
               has_table_privilege('app_definer','app.invitations','DELETE,TRUNCATE') AS inv_destroy,
+              has_table_privilege('app_definer','app.account_groups','DELETE,TRUNCATE') AS groups_destroy,
+              has_table_privilege('app_definer','app.ledgers','DELETE,TRUNCATE') AS ledgers_destroy,
+              has_table_privilege('app_definer','app.vouchers','DELETE,TRUNCATE') AS vouchers_destroy,
+              has_table_privilege('app_definer','app.voucher_lines','TRUNCATE') AS lines_truncate,
+              has_table_privilege('app_definer','app.voucher_reversals','UPDATE,DELETE,TRUNCATE') AS reversals_change,
               has_table_privilege('app_definer','app.users','INSERT,UPDATE,DELETE,TRUNCATE') AS users_write,
               has_schema_privilege('app_definer','app','CREATE') AS can_create,
               has_schema_privilege('app_definer','auth','USAGE') AS auth`,
@@ -430,6 +482,11 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
       roles_destroy: false,
       fy_destroy: false,
       inv_destroy: false,
+      groups_destroy: false,
+      ledgers_destroy: false,
+      vouchers_destroy: false,
+      lines_truncate: false,
+      reversals_change: false,
       users_write: false,
       can_create: false,
       auth: false,
@@ -442,6 +499,9 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
           AND has_column_privilege('app_definer', c.oid, a.attnum, 'UPDATE') ORDER BY 1, 2`,
     );
     expect(cols).toEqual([
+      { t: "account_groups", c: "is_active" },
+      { t: "account_groups", c: "name" },
+      { t: "account_groups", c: "parent_id" },
       { t: "auth_settings", c: "identity_mode" },
       { t: "auth_settings", c: "jwt_ipad" },
       { t: "auth_settings", c: "jwt_opad" },
@@ -457,10 +517,28 @@ describe("SECURITY DEFINER review gate (SD-04)", () => {
       { t: "invitations", c: "revoked_at" },
       { t: "invitations", c: "revoked_by" },
       { t: "invitations", c: "status" },
+      { t: "ledgers", c: "code" },
+      { t: "ledgers", c: "description" },
+      { t: "ledgers", c: "group_id" },
+      { t: "ledgers", c: "is_active" },
+      { t: "ledgers", c: "name" },
+      { t: "ledgers", c: "party_kind" },
       { t: "memberships", c: "role_id" },
       { t: "memberships", c: "status" },
       { t: "roles", c: "name" },
       { t: "roles", c: "permissions" },
+      { t: "voucher_number_formats", c: "min_digits" },
+      { t: "voucher_number_formats", c: "prefix" },
+      { t: "voucher_sequences", c: "last_number" },
+      { t: "vouchers", c: "discarded_at" },
+      { t: "vouchers", c: "discarded_by" },
+      { t: "vouchers", c: "fy_id" },
+      { t: "vouchers", c: "narration" },
+      { t: "vouchers", c: "number" },
+      { t: "vouchers", c: "posted_at" },
+      { t: "vouchers", c: "posted_by" },
+      { t: "vouchers", c: "status" },
+      { t: "vouchers", c: "voucher_date" },
     ]);
   });
 

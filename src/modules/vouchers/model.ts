@@ -1,0 +1,129 @@
+/**
+ * Vouchers: shapes, labels and small pure helpers (no database, no server-only API: unit-testable).
+ *
+ * Nothing here computes or rounds an amount: amounts are decimal STRINGS everywhere (Q-006b is open), and the four
+ * voucher types are structurally identical for now (no rule ties a type to a kind of ledger: CA-14 is open).
+ */
+export const VOUCHER_TYPES = ["payment", "receipt", "contra", "journal"] as const;
+export type VoucherType = (typeof VOUCHER_TYPES)[number];
+
+export const VOUCHER_TYPE_LABELS: Readonly<Record<VoucherType, string>> = {
+  payment: "Payment",
+  receipt: "Receipt",
+  contra: "Contra",
+  journal: "Journal",
+};
+
+export const VOUCHER_STATUSES = ["draft", "posted", "discarded"] as const;
+export type VoucherStatus = (typeof VOUCHER_STATUSES)[number];
+
+export const VOUCHER_STATUS_LABELS: Readonly<Record<VoucherStatus, string>> = {
+  draft: "Draft",
+  posted: "Posted",
+  discarded: "Discarded",
+};
+
+export function isVoucherType(value: unknown): value is VoucherType {
+  return typeof value === "string" && (VOUCHER_TYPES as readonly string[]).includes(value);
+}
+
+export function isVoucherStatus(value: unknown): value is VoucherStatus {
+  return typeof value === "string" && (VOUCHER_STATUSES as readonly string[]).includes(value);
+}
+
+export const DEFAULT_LIST_LIMIT = 100;
+export const MAX_LIST_LIMIT = 200;
+
+/** A page size from untrusted input: a whole number from 1 to 200, otherwise the default. */
+export function clampListLimit(value: unknown): number {
+  const n =
+    typeof value === "number" ? value : typeof value === "string" && /^\d{1,4}$/.test(value) ? Number(value) : NaN;
+  if (!Number.isInteger(n) || n < 1) return DEFAULT_LIST_LIMIT;
+  return Math.min(n, MAX_LIST_LIMIT);
+}
+
+/**
+ * Plain-language help for filling in each type. GUIDANCE ONLY: the database treats the four types identically, because
+ * a rule such as "a payment needs a cash or bank ledger" needs a Chartered-Accountant-approved ledger classification
+ * (CA-14). Nothing below is checked.
+ */
+export const TYPE_GUIDANCE: Readonly<Record<VoucherType, { summary: string; points: readonly string[] }>> = {
+  payment: {
+    summary: "Money going out.",
+    points: [
+      "Paid to (debit side): the expense, supplier or other ledger that received the money.",
+      "Paid from (credit side): the cash or bank ledger the money came out of.",
+    ],
+  },
+  receipt: {
+    summary: "Money coming in.",
+    points: [
+      "Received in (debit side): the cash or bank ledger the money went into.",
+      "Received from (credit side): the customer, income or other ledger the money came from.",
+    ],
+  },
+  contra: {
+    summary: "Money moving between your own cash and bank accounts.",
+    points: ["Debit the cash or bank ledger that receives the money.", "Credit the cash or bank ledger that gives it."],
+  },
+  journal: {
+    summary: "An adjustment between any ledgers.",
+    points: ["Use any ledgers on either side. The only rule is that total debits equal total credits."],
+  },
+};
+
+export const GUIDANCE_NOTE =
+  "This is guidance only: Khata Grid does not check which ledgers you pick until your Chartered Accountant confirms the rules.";
+
+/** Which message a page shows after an action sent the person here (fixed words only, never text from the URL). */
+export const VOUCHER_NOTICES = ["saved", "posted", "reversed", "replacement", "discarded"] as const;
+export type VoucherNotice = (typeof VOUCHER_NOTICES)[number];
+
+export function isVoucherNotice(value: unknown): value is VoucherNotice {
+  return typeof value === "string" && (VOUCHER_NOTICES as readonly string[]).includes(value);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-04-01" -> "1 Apr 2026". Pure string work (no Date, so no time-zone surprises); anything else is shown as is. */
+export function readableDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && month ? `${Number(m[3])} ${month} ${m[1]}` : iso;
+}
+
+/** "2026-11-30 14:35" (as stored by the query, India time) -> "30 Nov 2026, 14:35 IST". Anything else is shown as is. */
+export function readableDateTime(text: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(text);
+  return m && m[1] && m[2] ? `${readableDate(m[1])}, ${m[2]} IST` : text;
+}
+
+/**
+ * Today's date in India as "YYYY-MM-DD": the default for a reversal date. Khata Grid is rupee-only and has no
+ * company time zone yet, so India time is assumed (a server running in UTC would otherwise show yesterday's date
+ * to a person using the app in the early morning).
+ */
+export function todayInIndia(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export interface NumberFormat {
+  type: VoucherType;
+  prefix: string;
+  minDigits: number;
+}
+
+/** Numbering used when a company has not chosen one: no prefix, one digit ("1", "2", ...). */
+export const DEFAULT_NUMBER_FORMAT = { prefix: "", minDigits: 1 } as const;
+
+/** Presentation of the number of a voucher: "Draft" until the voucher is posted. */
+export function numberLabel(number: string | null): string {
+  return number ?? "Draft";
+}

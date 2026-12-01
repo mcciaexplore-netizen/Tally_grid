@@ -30,6 +30,15 @@ const nextConfig: NextConfig = {
   // infers a workspace root outside this repository.
   turbopack: { root: projectRoot },
   outputFileTracingRoot: projectRoot,
+  experimental: {
+    // Development only: do NOT persist Turbopack's incremental cache to `.next/dev/cache`. On 2026-11-30 that
+    // on-disk cache was corrupted ("Cache corruption detected: checksum mismatch ... .sst") while several tools used
+    // the project at the same time, and `next dev` aborted. Without the cache a restart recompiles pages on first
+    // visit (a few seconds slower); nothing else changes, and production builds are unaffected (they have their own
+    // setting, `turbopackFileSystemCacheForBuild`). Re-enable if cold starts become a problem and only one process
+    // ever uses the project.
+    turbopackFileSystemCacheForDev: false,
+  },
 };
 
 export default nextConfig;

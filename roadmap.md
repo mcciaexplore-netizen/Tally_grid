@@ -36,7 +36,7 @@ P0 Assessment ─► P0B Foundation + Walking skeleton
 Notes: P4 GST sales/purchase vouchers also need P3 for stock lines (GST-only service invoices could be split earlier if Q-003 allows). P5 needs P2 + P3 (closing stock). Financial years are built in **1A** (before ledgers) because opening balances, vouchers and numbering all reference them.
 
 ## Status and delivery plan (2026-11-30)
-Done: 0, 0B, 1A (built and tested locally). **Remaining: 1B, 1C, 2, 3, 4, 5, 6 (7 phases).** What you will see, estimates (in working sessions, unverified) and what blocks each phase: [docs/tally-feature-reference.md](docs/tally-feature-reference.md) §7. The working UI built so far can be run locally with [docs/runbooks/see-the-app.md](docs/runbooks/see-the-app.md).
+Done: 0, 0B, 1A (built and tested locally). **1B and 1C built locally on 2026-11-30** (chart of accounts D-051; vouchers and the posting engine D-053), **Phase 2 started** (Parties D-054, Day Book, Ledger statement, Trial Balance, Go-To palette); evidence and gaps: [docs/phase-1b-1c-status.md](docs/phase-1b-1c-status.md). **Still ahead: finish Phase 2 (P&L and Balance Sheet need the CA, Q-006b is not needed there), then 3, 4, 5, 6.** The product direction was reframed on 2026-11-30 after researching Vyapar next to Tally (D-052, [docs/feature-set-tally-vyapar.md](docs/feature-set-tally-vyapar.md)): **one double-entry ledger core, two ways in** (simple mode for shop owners, accountant mode for the CA). Effects on the phases below: **Phase 2 is enlarged** (parties, receive/pay money, Go-To palette), **billing (Phase 3) comes before GST (Phase 4)**, and **Q-006b (rounding of computed amounts) becomes the critical open question**. Earlier estimates and the Tally reference: [docs/tally-feature-reference.md](docs/tally-feature-reference.md) §7; reframed table: feature-set document §4. The working UI built so far can be run locally with [docs/runbooks/see-the-app.md](docs/runbooks/see-the-app.md).
 
 ## Phase gating (build standard §1 and §7)
 A phase starts only when (1) its feature spec ([docs/templates/feature-spec.md](docs/templates/feature-spec.md)) is approved by the owner, (2) every `Q-xxx` it *needs* is resolved or an explicitly approved assumption is logged, and (3) the previous phase's exit evidence is recorded. Each phase's "Exit" below is **evidence-based** (test output, CI run, drill record) — never an assertion.
@@ -58,20 +58,20 @@ Exit: every acceptance criterion of the plan met with evidence; skeleton E2E and
 Invitations, role/permission catalogue and role management, MFA for Owner/Admin, company creation via `app.create_company()` (company + Owner membership + seeded roles/groups/voucher types in one transaction), company switcher polish, last-owner rule, audit log infrastructure (DB triggers + app events) and viewer stub, **financial years** (April–March default, overlap exclusion constraint, states `open`/`locked` only — the `closed` state and year-end are Phase 5, Q-005), security headers baseline.
 Exit: auto-generated RLS isolation matrix over every tenant table; role/permission matrix tests; audit capture tests.
 
-### 1B — Chart of accounts · M — *needs: 1A, Q-017 (opening-balance representation), Q-009, Q-012, Q-013*
-Account groups (default tree validated by a CA), ledgers, opening balances (per Q-017), protections (no delete with activity, no group cycles).
-Exit: opening balances reconcile per the approved Q-017 rule; CA review of default groups recorded.
+### 1B — Chart of accounts · M — *needs: 1A; **opening balances wait for Q-017**; default tree provisional until CA-05* — **BUILT LOCALLY 2026-11-30 (D-051)**
+Account groups (tree, per company, class never mixed), ledgers, a **provisional** starter chart (Tally-style structure, not CA-reviewed), protections (nothing is deleted, only deactivated; no cycles; a group is deactivated only when empty). **Opening balances are not built** (Q-017, CA-06).
+Exit: gate tests for the new tables (RLS catalogue, isolation matrix, permission matrix, definer allowlist), the chart-of-accounts DB tests and the browser journey pass; CA review of the default groups recorded (CA-05) before it stops being provisional.
 
-### 1C — Vouchers & double-entry posting engine · L — *needs: 1B, Q-006a (entry scale rule), Q-008 (numbering); correction model settled by D-008*
+### 1C — Vouchers & double-entry posting engine · L — *needs: 1B, Q-006a (entry scale rule), Q-008 (numbering); correction model settled by D-008* — **BUILT LOCALLY 2026-11-30 (D-053; numbering and role defaults provisional)**
 Voucher types Payment, Receipt, Contra, Journal (manual amounts only — **no computed/rounded amounts**); draft CRUD (drafts editable); guided + keyboard entry; `post_voucher()`, numbering, idempotency; **reversal + replacement voucher** (original preserved, linked); FY-lock enforcement; immutability and deferred balance triggers; audit.
 Exit: INV-01…INV-05 and INV-08 have named DB-level tests incl. concurrent posting; property tests on balance; E2E draft → post → reverse → replace.
 
-## Phase 2 — Core reports · M — *needs: 1C*
-Daybook, ledger statement, Trial Balance, P&L and Balance Sheet **without stock** (clearly labelled), exports (PDF/CSV with formula-injection guard).
+## Phase 2 — Core books, parties and money in/out · M/L — *needs: 1C* (enlarged 2026-11-30, D-052)
+Daybook, ledger statement, Trial Balance, P&L and Balance Sheet **without stock** (clearly labelled), drill-down from any figure to its voucher, exports (PDF/CSV with formula-injection guard). **Added:** Parties (a friendly view over ledgers under debtors/creditors), **Receive money / Pay money** screens posting Receipt and Payment vouchers (manual amounts only, so not blocked by Q-006b), party statement and balances, Go-To command palette.
 Exit: reconciliation tests (TB Dr = Cr, A = L + E incl. profit, statements tie to TB, drafts excluded); CA-verified golden dataset; performance baseline on seeded volume (Q-011).
 
-## Phase 3 — Inventory · L — *needs: 1C, Q-002 (valuation; owner leans moving weighted average — not approved), Q-006b*
-Units, stock groups/items, godowns; stock movements atomic with posted vouchers (INV-11); valuation per Q-002; purchase/sales vouchers with stock lines; stock reports; closing stock into P&L/BS.
+## Phase 3 — Items, stock and billing · L — *needs: 1C, Q-002 (valuation; owner leans moving weighted average — not approved), **Q-006b (rounding; critical)***
+**Billing before GST (D-052):** sales/purchase invoices, quotations, orders, credit/debit notes, due dates and ageing, a permission to hide cost and profit from staff. Units, stock groups/items, godowns; stock movements atomic with posted vouchers (INV-11); valuation per Q-002; purchase/sales vouchers with stock lines; stock reports; closing stock into P&L/BS.
 Exit: stock value reconciles to ledger postings; negative-stock policy tested.
 
 ## Phase 4 — GST · L — *needs: Phase 3 (stock lines), Q-003, Q-006b (rounding policy + test cases), CA-supplied rules*
