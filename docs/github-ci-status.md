@@ -1,40 +1,53 @@
-# GitHub and CI verification (inspected 2026-12-01)
+# GitHub and CI verification (re-inspected 2026-12-01, after the push)
 
-> Read-only inspection. Nothing was pushed, force-pushed, deleted or rewritten. A local push does **not** prove CI passed: what ran on GitHub and what ran only on this computer are listed separately below.
+> Read-only inspection plus local re-runs. Nothing was pushed, force-pushed, deleted or rewritten by this inspection. A push does **not** prove CI passed: what ran on GitHub, what ran in a Linux container here and what ran only on the Windows machine are listed separately. The full picture is in [mvp-release-readiness.md](mvp-release-readiness.md).
 
-## 1. Repository state
-| Item | Finding |
-|---|---|
-| Branch and HEAD | `main` at `e49cc44` ("Phase 1B, 1C and start of Phase 2 ...") |
-| Working tree | clean except four **untracked tool folders/files** (`.agents/`, `.claude/`, `.windsurf/`, `skills-lock.json`), deliberately not committed |
-| Remote | `origin` = `https://github.com/mcciaexplore-netizen/Tally_grid.git` (fetch and push) |
-| Remote `main` | `a747328` (the docs commit of 2026-11-30). **Local `main` is 2 commits ahead and 0 behind**: `0b843c5` (UI) and `e49cc44` (Phase 1B/1C and Phase 2 start) are **not on GitHub** |
-| Other remote branches | four Dependabot update branches (minor-and-patch, `@types/node`, `typescript`, `vite`): unmerged, not reviewed here |
-| Does `e49cc44` exist locally | yes |
+## 1. Repository state (checked with commands, not assumed)
+
+| Item                      | Finding                                                                                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote                    | `origin` = `https://github.com/mcciaexplore-netizen/Tally_grid.git` (fetch and push)                                                                                                                      |
+| Remote `main`             | `a283dbd18996bccf9a447e6d988cfdf8b903df81` (read with `git ls-remote origin refs/heads/main`) = the local HEAD checked at the time                                                                         |
+| The three commits         | `0b843c5`, `e49cc44`, `a283dbd` are all in the remote history (`git merge-base --is-ancestor`); 0 commits were unpushed at that moment                                                                      |
+| Working tree              | clean except four **untracked tool folders/files** (`.agents/`, `.claude/`, `.windsurf/`, `skills-lock.json`), deliberately never committed                                                                |
+| Other remote branches     | four Dependabot update branches (`minor-and-patch`, `@types/node 26.6.6`, `typescript 6.0.3`, `vite 8.3.8`): unmerged, not reviewed                                                                        |
+| Commits made after the push | the fixes of this verification are **local commits that are not pushed** (see the report); the owner pushes them                                                                                          |
 
 ## 2. What ran where
-| Check | On GitHub | On this computer |
-|---|---|---|
-| Frozen-lockfile install, hygiene, format, lint, typecheck, unit tests | workflow exists; **result not readable from here** | green (final `pnpm verify`, 2026-12-01: exit 0) |
-| Database + Auth tests (real PostgreSQL), migration drift, production build, bundle scan | workflow exists; result unknown | green (689 database tests, drift clean, build and scan green) |
-| Browser E2E (production build) | workflow exists; result unknown | green (33 tests) |
-| Secret scan (gitleaks, full history) | workflow step exists (pinned version and checksum); result unknown | **not run** (gitleaks is not installed here; the pre-commit hook warns every commit) |
-| Dependency audit | workflow step exists | **FAILS locally: 1 critical advisory** (section 4) |
 
-`gh` is not logged in on this machine and the repository is private, so the Actions tab could not be read. **To see CI results:** open the repository's Actions tab on GitHub, or run `gh auth login` and then `gh run list -R mcciaexplore-netizen/Tally_grid`. Until someone looks, the CI result must be treated as **unknown**.
+| Check                                                                                       | On GitHub                                                  | Linux container (fresh clone of `a283dbd`, no `.env.local`)   | Windows machine (final `pnpm verify`)                      |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
+| Frozen-lockfile install, hygiene, format, lint, typecheck                                   | **not observed** (private repository, `gh` not logged in)  | passed                                                        | passed                                                     |
+| Unit tests                                                                                  | not observed                                               | passed: 61 files, 1280 passed + 4 expected-fail               | passed                                                     |
+| Production build and bundle scan                                                            | not observed                                               | passed (build needs no database variables)                    | passed                                                     |
+| Database + Auth tests, migration drift, browser E2E                                         | not observed                                               | **not run** (needs the Docker database stack)                 | passed (see the report for the counts)                     |
+| Secret scan (gitleaks 8.30.1, full history)                                                 | not observed                                               | **3 findings, all test fixtures**; clean after allowlisting   | n/a (gitleaks is not installed on Windows)                 |
+| Dependency audit                                                                            | not observed                                               | **fails: 1 critical** (production path and full-tree path)    | fails: 1 critical                                          |
 
-## 2a. Secret exposure review (local, quick)
-Tracked environment files: only `.env.example` and `infra/local/.env.example` (templates). A pattern search of tracked source for connection strings with passwords, JWT-shaped strings, `sb_secret_` and `service_role` found only placeholders, documentation text, the bundle-scanner's own patterns and a local seed that builds a short-lived test token from a local-only secret at run time. **This is not a replacement for gitleaks**; the CI step scans the full history once the push happens.
+Unauthenticated access to the repository returns HTTP 404 (it is private), and `gh auth status` reports no login, so the Actions tab could **not** be read from here. **To see CI results:** open `https://github.com/mcciaexplore-netizen/Tally_grid/actions`, or run `gh auth login` and then `gh run list -R mcciaexplore-netizen/Tally_grid` and `gh run view <id> --log-failed`. Until someone looks, the CI result must be treated as **unknown**.
 
-## 3. CI coverage against the requested list
-Dependency install with frozen lockfile, formatting, lint, type checking, unit tests, database tests (Docker Postgres + Auth), production build, secret scanning, dependency vulnerability audit, bundle secret scan, migration drift check and browser E2E are **all present** in `.github/workflows/ci.yml` (actions pinned by commit). CODEOWNERS is active for `@akgitgo`; on a private repository on the Free plan it requests reviews but cannot enforce them (D-021). No missing CI check was found; the gap is that **the workflow has never been observed running**.
+**Expected, not observed:** the workflow that GitHub ran for the push had the secret scan and the audit as steps **before** lint, tests, build and E2E of the same job. With the secret-scan findings below and the audit advisory, that run most probably stopped at the secret-scan step and **skipped everything after it**. That is why the workflow now runs the secret scan and the audit as independent jobs (D-057).
 
-## 4. Finding: the CI dependency-audit step will fail (found today)
-`pnpm audit` reports **1 critical**: `cross-spawn` 7.0.6 (via `eslint`), GHSA-ghv9-86vm-4v8m, command injection on Windows when spawning batch files; vulnerable `>=7.0.0 <7.1.0`, first patched `7.1.0`. It is a development-time dependency (ESLint) and CI runs on Linux, so real exposure is low, but the audit gate (`pnpm run audit:deps`) fails on any critical advisory. The patched version was published 2026-11-29 and the project's 7-day release-age rule (`minimumReleaseAge` in `pnpm-workspace.yaml`) refuses it until **2026-12-06**.
-- **Done:** the exact override is documented as a pending comment in `pnpm-workspace.yaml`; the supply-chain rule was **not** weakened.
-- **Decision for you:** (A, recommended) wait until 2026-12-06, then add `cross-spawn: 7.1.0` under `overrides:` and refresh the lockfile (the first CI run until then shows one red step); (B) allow a narrow, dated exception for `cross-spawn@7.1.0` in `minimumReleaseAgeExclude` now. Tell me which.
+## 3. Secret scan (first run with a real binary, 2026-12-01)
 
-## 5. Exact next actions for you
-1. Review the two local commits if you wish, then run `git push -u origin main` in your own terminal (the pre-push hook runs the full gate, about 15 minutes).
-2. Open the repository's Actions tab and report the result of the first CI run (expect the dependency-audit step to fail until section 4 is settled).
-3. Decide section 4 (A or B).
+The pre-commit hook could never scan (gitleaks is not installed on this machine). The CI step's exact commands were run in a Linux container: pinned version 8.30.1, SHA-256 verified, full history of 35 commits, `--redact` (no value printed).
+
+- **3 findings, rule `generic-api-key`, all in unit-test files:** `src/modules/opening-balances/model.test.ts:130` and `src/modules/vouchers/schemas.test.ts:23` (a dummy string and an example UUID passed to the idempotency-key validator) and `src/lib/totp.test.ts:6` (the public RFC 6238 Appendix B test-vector secret). A scan of the current tree finds the same three plus the already-reviewed jwt.io example token; nothing in source, configuration, scripts or documents.
+- **Handling:** none is a credential, so no rotation is needed. History is not rewritten; each finding is allowlisted by one exact commit-scoped fingerprint with a written reason in `.gitleaksignore`. Re-scan after the change: 35 commits, **no leaks found** (exit 0).
+- Until the allowlist reaches GitHub (a push), the CI secret-scan step fails on these three.
+
+## 4. Dependency advisory (owner decision: Option A, D-057)
+
+`pnpm audit` reports **1 critical**: `cross-spawn@7.0.6`, GHSA-ghv9-86vm-4v8m, command injection on **Windows** when spawning batch files; vulnerable `>=7.0.0 <7.1.0`.
+
+- **Where it is:** two paths. `.>eslint>cross-spawn` (development tooling) **and** `.>@prisma/client>prisma>@prisma/dev>foreground-child>cross-spawn` (the production dependency graph; `pnpm audit --prod` fails on it). The earlier note called it a development-only dependency; that was incomplete.
+- **Executable exposure:** none found. The production build output does not reference `cross-spawn` or `foreground-child`; application source never imports the Prisma CLI or `@prisma/dev`; the weakness needs Windows, a batch file and untrusted arguments, and production is intended to run on Linux. It is nevertheless installed with the production dependencies, and the audit gate treats it as critical.
+- **Pin `7.1.2`, not `7.1.0`:** `7.1.1` fixes a second, related command-injection weakness (GHSA-w3gc-668g-rf8f, named high by the maintainers, not yet in the public advisory database) that `7.1.0` leaves open; `7.1.2` fixes a regression of `7.1.0`.
+- **Earliest date under the seven-day rule:** npm publish times are 7.1.0 2026-11-28 18:48 UTC, 7.1.1 2026-11-28 23:09 UTC, 7.1.2 2026-11-29 03:57 UTC, so `7.1.2` becomes installable at **2026-12-06 03:57 UTC (09:27 IST)**. The policy is not weakened and no exception is used; production deployment stays blocked while the advisory is open.
+- **Steps on or after that moment** (recorded as a comment in `pnpm-workspace.yaml`): re-check the advisory and the release times; add `cross-spawn: 7.1.2` under `overrides:`; `pnpm install --lockfile-only`; full `pnpm verify`; `pnpm run audit:deps`; commit; push only after the checks pass.
+
+## 5. Exact next actions
+
+1. Owner: review the local commits, then run `git push origin main` in your own terminal (the pre-push hook runs the full gate, about 15–20 minutes). Do not force-push.
+2. Owner: open the Actions tab, read the run for the new commit (three jobs now) and paste the result into the `prompts.md` log; only then may anyone say "CI passes".
+3. Claude, from 2026-12-06 03:57 UTC: the override in section 4.
