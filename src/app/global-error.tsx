@@ -17,8 +17,15 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
       <body>
         <title>Something went wrong | Khata Grid</title>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-4 py-8">
-          <ErrorView error={error} action={<Button onClick={() => retry()}>Try again</Button>} />
+        <main className="flex min-h-dvh flex-col justify-center">
+          <ErrorView
+            error={error}
+            action={
+              <Button className="h-11 sm:h-9" onClick={() => retry()}>
+                Try again
+              </Button>
+            }
+          />
         </main>
       </body>
     </html>

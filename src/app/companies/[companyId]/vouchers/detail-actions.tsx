@@ -45,8 +45,8 @@ export function ReverseForm({
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
+    <form onSubmit={onSubmit} noValidate className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
         <Field
           id={`${uid}-reason`}
           label="Reason for reversal"
@@ -54,6 +54,7 @@ export function ReverseForm({
         >
           <Input
             id={`${uid}-reason`}
+            className="h-11 sm:h-9"
             required
             maxLength={500}
             autoComplete="off"
@@ -65,6 +66,7 @@ export function ReverseForm({
         <Field id={`${uid}-date`} label="Reversal date" hint="Must be inside an open financial year.">
           <Input
             id={`${uid}-date`}
+            className="h-11 sm:h-9"
             type="date"
             required
             value={date}
@@ -76,7 +78,7 @@ export function ReverseForm({
         </Field>
       </div>
       <FormMessages state={state} />
-      <Button type="submit" variant="destructive" disabled={pending}>
+      <Button type="submit" variant="destructive" disabled={pending} className="h-11 sm:h-9">
         {pending ? "Reversing…" : "Reverse this voucher"}
       </Button>
     </form>
@@ -92,7 +94,7 @@ export function ReplacementButton({ companyId, voucherId }: { companyId: string;
   return (
     <form action={formAction} className="space-y-3">
       <FormMessages state={state} />
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className="h-11 sm:h-9">
         {pending ? "Creating…" : "Create replacement draft"}
       </Button>
     </form>
@@ -111,7 +113,7 @@ export function PostDraftButton({ companyId, voucherId }: { companyId: string; v
       {state.token === "kg_voucher_unbalanced" ? (
         <Alert variant="info">Only someone who can edit drafts can fix the lines.</Alert>
       ) : null}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className="h-11 sm:h-9">
         {pending ? "Posting…" : "Post this draft"}
       </Button>
     </form>

@@ -1,16 +1,20 @@
 "use client";
 
+import type { ReactNode } from "react";
+import { Icon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { formatInr } from "@/lib/money";
 import type { Totals } from "./entry-model";
 
 /**
- * The live totals under the grid: Debit total, Credit total and Difference, exact (Money, never a JavaScript number),
- * with a Balanced / Not balanced indicator that is words and a symbol, not colour alone. The indicator is a polite
- * live region: its words change only when the state flips (they never contain the amounts, which change with every
- * keystroke), so it does not chatter while someone types.
+ * The live totals of the voucher, kept in view at the bottom of the screen while the lines are typed: Debit total,
+ * Credit total and Difference (exact: `Money`, never a JavaScript number), a Balanced / Not balanced chip that is an
+ * icon AND words (never colour alone), and the form's buttons on the right.
+ *
+ * The chip is a polite live region: its words change only when the state flips (they never contain the amounts, which
+ * change with every keystroke), so it does not chatter while someone types.
  */
-export function TotalsBar({ totals }: { totals: Totals }) {
+export function TotalsBar({ totals, actions }: { totals: Totals; actions?: ReactNode }) {
   const empty = totals.filledLines === 0 && totals.invalidRows.length === 0;
   const state = totals.balanced ? "balanced" : empty ? "empty" : "unbalanced";
   const explanation =
@@ -24,58 +28,60 @@ export function TotalsBar({ totals }: { totals: Totals }) {
             ? "A voucher needs at least two lines."
             : "";
   return (
-    <div role="group" aria-label="Voucher totals" className="bg-muted/40 space-y-3 rounded-lg border p-4">
-      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div>
-          <dt className="text-muted-foreground text-xs font-medium">Debit total</dt>
-          <dd className="text-base font-semibold tabular-nums" data-testid="debit-total">
-            {formatInr(totals.debit, { symbol: true })}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground text-xs font-medium">Credit total</dt>
-          <dd className="text-base font-semibold tabular-nums" data-testid="credit-total">
-            {formatInr(totals.credit, { symbol: true })}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground text-xs font-medium">Difference</dt>
-          <dd className="text-base font-semibold tabular-nums" data-testid="difference">
-            {formatInr(totals.difference, { symbol: true })}
-          </dd>
-        </div>
-      </dl>
-      <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        {state === "balanced" ? (
-          <Badge variant="success">
-            <CheckIcon /> Balanced
-          </Badge>
-        ) : state === "empty" ? (
-          <Badge variant="neutral">Nothing entered yet</Badge>
-        ) : (
-          <Badge variant="warning">
-            <WarnIcon /> Not balanced
-          </Badge>
-        )}
-        {explanation ? <span className="text-muted-foreground">{explanation}</span> : null}
-      </p>
+    <div className="bg-card flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 rounded-lg border px-3 py-2.5 shadow-xs sm:px-4">
+      <div role="group" aria-label="Voucher totals" className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+        <dl className="flex flex-wrap gap-x-6 gap-y-1">
+          <Total label="Debit total" testId="debit-total" value={formatInr(totals.debit, { symbol: true })} />
+          <Total label="Credit total" testId="credit-total" value={formatInr(totals.credit, { symbol: true })} />
+          <Total
+            label="Difference"
+            testId="difference"
+            value={formatInr(totals.difference, { symbol: true })}
+            emphasis={state === "unbalanced"}
+          />
+        </dl>
+        <p role="status" className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+          {state === "balanced" ? (
+            <Badge variant="success">
+              <Icon name="check" className="size-3" /> Balanced
+            </Badge>
+          ) : state === "empty" ? (
+            <Badge variant="neutral">
+              <Icon name="info" className="size-3" /> Nothing entered yet
+            </Badge>
+          ) : (
+            <Badge variant="warning">
+              <Icon name="alert" className="size-3" /> Not balanced
+            </Badge>
+          )}
+          {explanation ? <span className="text-muted-foreground text-xs">{explanation}</span> : null}
+        </p>
+      </div>
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
 
-/** Small marks beside the words (the words carry the meaning; the marks are decoration and are hidden from readers). */
-function CheckIcon() {
+function Total({
+  label,
+  value,
+  testId,
+  emphasis,
+}: {
+  label: string;
+  value: string;
+  testId: string;
+  emphasis?: boolean;
+}) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="m3 8.5 3.2 3L13 4.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function WarnIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M8 3v6.5M8 12.6v.1" strokeLinecap="round" />
-    </svg>
+    <div>
+      <dt className="text-muted-foreground text-[11px] leading-4 font-medium">{label}</dt>
+      <dd
+        className={`text-sm leading-5 font-semibold tabular-nums sm:text-[15px] ${emphasis ? "text-warning" : ""}`}
+        data-testid={testId}
+      >
+        {value}
+      </dd>
+    </div>
   );
 }

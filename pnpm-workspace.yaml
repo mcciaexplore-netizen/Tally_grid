@@ -32,3 +32,10 @@ peerDependencyRules:
 # the override removes the finding rather than relying on that. Delete once @prisma/config ships a patched pin.
 overrides:
   effect: 3.22.1
+
+# PENDING security override (found 2026-12-01, NOT yet applied): `eslint > cross-spawn@7.0.6` is flagged CRITICAL by
+# `pnpm audit` (GHSA-ghv9-86vm-4v8m: command injection on Windows when spawning batch files; vulnerable >=7.0.0 <7.1.0,
+# first patched release 7.1.0, published 2026-11-29). It is a development-time dependency of ESLint and CI runs on Linux,
+# but `pnpm run audit:deps` (and so the CI audit step) fails on it. The 7-day release-age rule above blocks 7.1.0 until
+# 2026-12-06 (pnpm: ERR_PNPM_NO_MATURE_MATCHING_VERSION). The supply-chain rule is deliberately NOT weakened: on or after
+# 2026-12-06 add `  cross-spawn: 7.1.0` under `overrides:` and refresh the lockfile (`pnpm install --lockfile-only`).

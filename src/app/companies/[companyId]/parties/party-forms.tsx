@@ -29,9 +29,16 @@ const KINDS: { value: KindValue; label: string }[] = [
   { value: "supplier", label: "Supplier" },
 ];
 
-function Panel({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+/** 44px controls on a phone, 36px from the tablet width up. */
+const CONTROL = "h-11 sm:h-9";
+
+/** The open form: a labelled group of controls with a short title, on a tinted surface. */
+export function Panel({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
-    <div id={id} role="group" aria-label={label} className="bg-muted/40 rounded-lg border p-4">
+    <div id={id} role="group" aria-label={label} className="bg-muted/40 space-y-3 rounded-lg border p-3 sm:p-4">
+      <p aria-hidden="true" className="text-[13px] font-semibold">
+        {label}
+      </p>
       {children}
     </div>
   );
@@ -41,12 +48,12 @@ function Messages({ state, children }: { state: PartyFormState; children?: React
   return (
     <>
       {state.error ? (
-        <Alert variant="error" role="alert">
+        <Alert variant="error" role="alert" className="px-3 py-2 text-[13px]">
           {state.error}
         </Alert>
       ) : null}
       {state.message ? (
-        <Alert variant="success" role="status">
+        <Alert variant="success" role="status" className="px-3 py-2 text-[13px]">
           {state.message} {children}
         </Alert>
       ) : null}
@@ -69,9 +76,9 @@ function KindChoice({
   return (
     <fieldset className="space-y-1.5" aria-describedby={describedBy}>
       <legend className="text-sm font-medium">{legend}</legend>
-      <div className="flex flex-wrap gap-x-6 gap-y-2">
+      <div className="flex flex-wrap gap-x-6 gap-y-1 sm:h-9 sm:items-center">
         {KINDS.map((k) => (
-          <label key={k.value} className="inline-flex items-center gap-2 text-sm">
+          <label key={k.value} className="inline-flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
             <input
               type="radio"
               name="kind"
@@ -125,9 +132,9 @@ export function AddPartyForm({
     if (!groupChosen) setGroupId(defaultGroups[next] ?? "");
   }
   return (
-    <form action={formAction} onSubmit={submitByHand(formAction)} className="space-y-4" noValidate>
-      <KindChoice legend="Type" value={kind} onChange={chooseKind} />
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form action={formAction} onSubmit={submitByHand(formAction)} className="space-y-3" noValidate>
+      <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,0.8fr)]">
+        <KindChoice legend="Type" value={kind} onChange={chooseKind} />
         <Field id={`${uid}-name`} label="Name">
           <Input
             id={`${uid}-name`}
@@ -137,6 +144,7 @@ export function AddPartyForm({
             autoComplete="off"
             value={name}
             onChange={(event) => setName(event.target.value)}
+            className={CONTROL}
           />
         </Field>
         <Field
@@ -152,42 +160,47 @@ export function AddPartyForm({
             value={code}
             onChange={(event) => setCode(event.target.value)}
             aria-describedby={`${uid}-code-hint`}
+            className={CONTROL}
           />
         </Field>
       </div>
-      <Field id={`${uid}-description`} label="Description (optional)">
-        <Input
-          id={`${uid}-description`}
-          name="description"
-          maxLength={200}
-          autoComplete="off"
-          value={description}
-          onChange={(event) => setDescription(event.target.value)}
-        />
-      </Field>
-      <Field
-        id={`${uid}-group`}
-        label="Group"
-        hint="Where does this belong in your books? Customers usually go under Sundry Debtors and suppliers under Sundry Creditors."
-      >
-        <Select
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <Field
           id={`${uid}-group`}
-          name="groupId"
-          value={groupId}
-          onChange={(event) => {
-            setGroupId(event.target.value);
-            setGroupChosen(true);
-          }}
-          aria-describedby={`${uid}-group-hint`}
+          label="Group"
+          hint="Where does this belong in your books? Customers usually go under Sundry Debtors and suppliers under Sundry Creditors."
         >
-          <option value="">Choose a group…</option>
-          {groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
+          <Select
+            id={`${uid}-group`}
+            name="groupId"
+            value={groupId}
+            onChange={(event) => {
+              setGroupId(event.target.value);
+              setGroupChosen(true);
+            }}
+            aria-describedby={`${uid}-group-hint`}
+            className={CONTROL}
+          >
+            <option value="">Choose a group…</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field id={`${uid}-description`} label="Description (optional)">
+          <Input
+            id={`${uid}-description`}
+            name="description"
+            maxLength={200}
+            autoComplete="off"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            className={CONTROL}
+          />
+        </Field>
+      </div>
       <Messages state={state}>
         {state.createdId ? (
           <Link
@@ -199,10 +212,10 @@ export function AddPartyForm({
         ) : null}
       </Messages>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className={CONTROL}>
           {pending ? "Saving…" : "Save party"}
         </Button>
-        <Button type="button" variant="ghost" onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onClose} className={CONTROL}>
           {state.message ? "Close" : "Cancel"}
         </Button>
       </div>
@@ -230,89 +243,41 @@ export function MarkPartyForm({
     if (state.message) setLedgerId(""); // marked: that ledger leaves the list, so the next choice starts empty
   }
   return (
-    <form action={formAction} onSubmit={submitByHand(formAction)} className="space-y-4" noValidate>
-      <Field
-        id={`${uid}-ledger`}
-        label="Ledger"
-        hint="Marking a ledger only adds the label: its balance and postings stay exactly as they are."
-      >
-        <Select
+    <form action={formAction} onSubmit={submitByHand(formAction)} className="space-y-3" noValidate>
+      <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Field
           id={`${uid}-ledger`}
-          name="ledgerId"
-          value={ledgerId}
-          onChange={(event) => setLedgerId(event.target.value)}
-          aria-describedby={`${uid}-ledger-hint`}
+          label="Ledger"
+          hint="Marking a ledger only adds the label: its balance and postings stay exactly as they are."
         >
-          <option value="">Choose a ledger…</option>
-          {ledgers.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.hint ? `${l.label} (${l.hint})` : l.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <KindChoice legend="Mark it as" value={kind} onChange={setKind} />
+          <Select
+            id={`${uid}-ledger`}
+            name="ledgerId"
+            value={ledgerId}
+            onChange={(event) => setLedgerId(event.target.value)}
+            aria-describedby={`${uid}-ledger-hint`}
+            className={CONTROL}
+          >
+            <option value="">Choose a ledger…</option>
+            {ledgers.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.hint ? `${l.label} (${l.hint})` : l.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <KindChoice legend="Mark it as" value={kind} onChange={setKind} />
+      </div>
       <Messages state={state} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className={CONTROL}>
           {pending ? "Saving…" : "Mark as party"}
         </Button>
-        <Button type="button" variant="ghost" onClick={onClose}>
+        <Button type="button" variant="ghost" onClick={onClose} className={CONTROL}>
           {state.message ? "Close" : "Cancel"}
         </Button>
       </div>
     </form>
-  );
-}
-
-/** Above the list: add a party, or mark a ledger you already have. */
-export function PartyActions({
-  companyId,
-  groups,
-  defaultGroups,
-  ledgers,
-}: {
-  companyId: string;
-  groups: readonly GroupOption[];
-  defaultGroups: Readonly<Record<KindValue, string | null>>;
-  ledgers: readonly AccountOption[];
-}) {
-  const panelId = useId();
-  const [open, setOpen] = useState<"add" | "mark" | null>(null);
-  const toggle = (panel: "add" | "mark") => setOpen((current) => (current === panel ? null : panel));
-  const close = () => setOpen(null);
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          aria-expanded={open === "add"}
-          aria-controls={open === "add" ? panelId : undefined}
-          onClick={() => toggle("add")}
-        >
-          Add party
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          aria-expanded={open === "mark"}
-          aria-controls={open === "mark" ? panelId : undefined}
-          onClick={() => toggle("mark")}
-        >
-          Mark an existing ledger as a party
-        </Button>
-      </div>
-      {open === "add" ? (
-        <Panel id={panelId} label="Add a party">
-          <AddPartyForm companyId={companyId} groups={groups} defaultGroups={defaultGroups} onClose={close} />
-        </Panel>
-      ) : null}
-      {open === "mark" ? (
-        <Panel id={panelId} label="Mark an existing ledger as a party">
-          <MarkPartyForm companyId={companyId} ledgers={ledgers} onClose={close} />
-        </Panel>
-      ) : null}
-    </div>
   );
 }
 
@@ -323,14 +288,19 @@ export function UnmarkPartyForm({ companyId, ledgerId }: { companyId: string; le
   return (
     <form action={formAction} className="space-y-3">
       <input type="hidden" name="ledgerId" value={ledgerId} />
-      <p id={noteId} className="text-muted-foreground text-sm">
-        This only removes the customer or supplier label. The ledger, its balance and everything posted to it stay
-        exactly as they are, and you can mark it again later.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="max-w-2xl space-y-0.5">
+          <h2 className="text-[15px] font-semibold">Customer or supplier label</h2>
+          <p id={noteId} className="text-muted-foreground text-[13px]">
+            This only removes the customer or supplier label. The ledger, its balance and everything posted to it stay
+            exactly as they are, and you can mark it again later.
+          </p>
+        </div>
+        <Button type="submit" variant="outline" disabled={pending} aria-describedby={noteId} className={CONTROL}>
+          {pending ? "Saving…" : "Unmark as party"}
+        </Button>
+      </div>
       <Messages state={state} />
-      <Button type="submit" variant="outline" disabled={pending} aria-describedby={noteId}>
-        {pending ? "Saving…" : "Unmark as party"}
-      </Button>
     </form>
   );
 }

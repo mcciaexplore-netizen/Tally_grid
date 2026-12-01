@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableWrap, TBody, Td, Th, THead } from "@/components/ui/table";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
@@ -22,6 +21,7 @@ import {
 import { CompanyNav } from "../../../_components/company-nav";
 import { MoneyPanel } from "../money-form";
 import { UnmarkPartyForm } from "../party-forms";
+import { partyInitials } from "../party-model";
 
 export const metadata: Metadata = { title: "Party" };
 
@@ -35,6 +35,11 @@ function rupees(text: string): string {
 function side(text: string): string {
   const parsed = Money.tryParse(text);
   return parsed.ok && parsed.value.isZero() ? "" : rupees(text);
+}
+
+/** The card that opens the page: who it is, what the balance is in plain words, and (inside it) the money buttons. */
+function Hero({ children }: { children: ReactNode }) {
+  return <div className="bg-card rounded-lg border p-4 sm:p-5">{children}</div>;
 }
 
 /**
@@ -65,18 +70,61 @@ export default async function PartyPage({
   const base = `/companies/${companyId}`;
   const action = Array.isArray(sp.action) ? sp.action[0] : sp.action;
   const initial = isDirection(action) ? action : null;
-  const subtitle = [PARTY_KIND_LABELS[party.kind], party.code, party.groupPath].filter(Boolean).join(" · ");
+  // The type and code are in the card below; the header says where the ledger sits in the chart.
+  const subtitle = party.groupPath;
+
+  const heroContent = (
+    <div className="flex min-w-0 items-center gap-4">
+      <span
+        aria-hidden="true"
+        className="bg-accent text-accent-foreground grid size-12 shrink-0 place-items-center rounded-full text-base font-semibold"
+      >
+        {partyInitials(party.name)}
+      </span>
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Badge variant={party.kind === "customer" ? "info" : "neutral"}>{PARTY_KIND_LABELS[party.kind]}</Badge>
+          {party.isActive ? null : <Badge variant="warning">Inactive</Badge>}
+          {party.code ? <span className="text-muted-foreground font-mono text-xs">{party.code}</span> : null}
+        </div>
+        {balance ? (
+          <dl>
+            <dt className="text-muted-foreground text-xs">Balance</dt>
+            <dd className="flex flex-wrap items-baseline gap-x-2.5">
+              <span
+                className={
+                  balance.side === "debit"
+                    ? "text-success text-sm font-medium"
+                    : balance.side === "credit"
+                      ? "text-destructive text-sm font-medium"
+                      : "text-muted-foreground text-lg font-semibold"
+                }
+              >
+                {balanceLabel(party.kind, balance.side)}
+              </span>
+              {balance.side === "zero" ? null : (
+                <span className="text-2xl font-semibold tabular-nums">{rupees(balance.amount)}</span>
+              )}
+            </dd>
+          </dl>
+        ) : (
+          <p className="text-muted-foreground text-sm">Balances are shown to people who may view vouchers.</p>
+        )}
+        {party.description ? <p className="text-muted-foreground text-[13px]">{party.description}</p> : null}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-5">
+    <div className="space-y-4">
+      <div className="space-y-4">
         <PageHeader
           title={party.name}
           back={{ href: `${base}/parties`, label: "All parties" }}
           description={subtitle}
           actions={
             canViewVouchers ? (
-              <Button asChild variant="outline">
+              <Button asChild variant="outline" className="h-11 sm:h-9">
                 <Link href={`${base}/reports/ledger?ledgerId=${party.id}`}>Full statement</Link>
               </Button>
             ) : null
@@ -85,104 +133,76 @@ export default async function PartyPage({
         <CompanyNav companyId={companyId} permissions={view.permissions} current="/parties" />
       </div>
 
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={party.kind === "customer" ? "info" : "neutral"}>{PARTY_KIND_LABELS[party.kind]}</Badge>
-            {party.isActive ? null : <Badge>Inactive</Badge>}
-          </div>
-          {party.description ? <p className="text-muted-foreground text-sm">{party.description}</p> : null}
-          {balance ? (
-            <dl className="space-y-1">
-              <dt className="text-muted-foreground text-sm">Balance</dt>
-              <dd className="text-2xl font-semibold tabular-nums">
-                <span
-                  className={
-                    balance.side === "debit"
-                      ? "text-success"
-                      : balance.side === "credit"
-                        ? "text-destructive"
-                        : "text-muted-foreground"
-                  }
-                >
-                  {balanceLabel(party.kind, balance.side)}
-                </span>
-                {balance.side === "zero" ? null : <span> {rupees(balance.amount)}</span>}
-              </dd>
-            </dl>
-          ) : (
-            <p className="text-muted-foreground text-sm">Balances are shown to people who may view vouchers.</p>
-          )}
-        </CardContent>
-      </Card>
-
-      {canCreate ? (
-        <section aria-labelledby="money-heading" className="space-y-3">
-          <h2 id="money-heading" className="text-base font-semibold">
-            Record money
-          </h2>
-          {party.isActive ? (
-            <MoneyPanel
-              companyId={companyId}
-              partyId={party.id}
-              partyName={party.name}
-              accounts={view.cashOrBank.map((a) => ({ id: a.id, label: a.name, hint: a.groupPath }))}
-              defaultDate={todayInIndia()}
-              initial={initial}
-              initialKey={crypto.randomUUID()}
-              canPost={canPost}
-              canViewVouchers={canViewVouchers}
-              canOpenYears={view.permissions.includes("fy.view")}
-              accountsHref={`${base}/accounts`}
-            />
-          ) : (
-            <Alert variant="info">
+      {canCreate && party.isActive ? (
+        <MoneyPanel
+          companyId={companyId}
+          partyId={party.id}
+          partyName={party.name}
+          accounts={view.cashOrBank.map((a) => ({ id: a.id, label: a.name, hint: a.groupPath }))}
+          defaultDate={todayInIndia()}
+          initial={initial}
+          initialKey={crypto.randomUUID()}
+          canPost={canPost}
+          canViewVouchers={canViewVouchers}
+          canOpenYears={view.permissions.includes("fy.view")}
+          accountsHref={`${base}/accounts`}
+          hero={heroContent}
+        />
+      ) : (
+        <>
+          <Hero>{heroContent}</Hero>
+          {canCreate ? (
+            <Alert variant="info" className="px-3 py-2 text-[13px]">
               This party&apos;s ledger is inactive, so money cannot be recorded against it. Re-activate it under
               Accounts first.
             </Alert>
-          )}
-        </section>
-      ) : null}
+          ) : null}
+        </>
+      )}
 
       {postings ? (
-        <section aria-labelledby="postings-heading" className="space-y-3">
-          <div className="space-y-1">
-            <h2 id="postings-heading" className="text-base font-semibold">
+        <section aria-labelledby="postings-heading" className="space-y-2">
+          <div className="space-y-0.5">
+            <h2 id="postings-heading" className="text-[15px] font-semibold">
               Recent postings
             </h2>
-            <p className="text-muted-foreground text-sm">
+            <p className="text-muted-foreground text-[13px]">
               The latest {RECENT_POSTINGS} posted entries for this party, newest first. Drafts are not included.
             </p>
           </div>
           {postings.length === 0 ? (
-            <EmptyState title="Nothing has been posted for this party yet." />
+            <div className="bg-card rounded-lg border border-dashed px-6 py-8 text-center">
+              <p className="text-sm font-semibold">Nothing has been posted for this party yet.</p>
+            </div>
           ) : (
-            <TableWrap>
-              <Table aria-label={`Recent postings for ${party.name}`}>
+            <TableWrap className="rounded-lg shadow-none">
+              <Table aria-label={`Recent postings for ${party.name}`} className="text-[13px]">
                 <THead>
                   <tr>
-                    <Th>Date</Th>
-                    <Th>Voucher</Th>
-                    <Th>Narration</Th>
-                    <Th className="text-right">Debit</Th>
-                    <Th className="text-right">Credit</Th>
+                    <Th className="px-3 py-2 text-xs">Date</Th>
+                    <Th className="px-3 py-2 text-xs">Voucher</Th>
+                    <Th className="px-3 py-2 text-xs">Narration</Th>
+                    <Th className="px-3 py-2 text-right text-xs">Debit</Th>
+                    <Th className="px-3 py-2 text-right text-xs">Credit</Th>
                   </tr>
                 </THead>
                 <TBody>
                   {postings.map((p, index) => (
-                    <tr key={`${p.voucherId}-${index}`}>
-                      <Td className="whitespace-nowrap">{readableDate(p.date)}</Td>
-                      <Td className="whitespace-nowrap">
+                    <tr key={`${p.voucherId}-${index}`} className="hover:bg-muted/40">
+                      <Td className="px-3 py-2 align-middle whitespace-nowrap">{readableDate(p.date)}</Td>
+                      <Td className="px-3 py-2 align-middle whitespace-nowrap">
                         <Link
                           href={`${base}/vouchers/${p.voucherId}`}
-                          className="font-medium underline-offset-4 hover:underline focus-visible:ring-ring rounded-sm outline-none focus-visible:ring-2"
+                          className="focus-visible:ring-ring rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-2"
                         >
                           {p.typeLabel} {p.number}
                         </Link>
                       </Td>
-                      <Td className="text-muted-foreground min-w-48 whitespace-normal">{p.narration ?? ""}</Td>
-                      <Td className="text-right tabular-nums">{side(p.debit)}</Td>
-                      <Td className="text-right tabular-nums">{side(p.credit)}</Td>
+                      <Td className="text-muted-foreground min-w-48 px-3 py-2 align-middle whitespace-normal">
+                        {p.narration ?? ""}
+                      </Td>
+                      <Td className="px-3 py-2 text-right align-middle tabular-nums">{side(p.debit)}</Td>
+                      <Td className="px-3 py-2 text-right align-middle tabular-nums">{side(p.credit)}</Td>
                     </tr>
                   ))}
                 </TBody>
@@ -193,14 +213,9 @@ export default async function PartyPage({
       ) : null}
 
       {canManage ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Customer or supplier label</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <UnmarkPartyForm companyId={companyId} ledgerId={party.id} />
-          </CardContent>
-        </Card>
+        <div className="bg-card rounded-lg border p-4 sm:p-5">
+          <UnmarkPartyForm companyId={companyId} ledgerId={party.id} />
+        </div>
       ) : null}
     </div>
   );

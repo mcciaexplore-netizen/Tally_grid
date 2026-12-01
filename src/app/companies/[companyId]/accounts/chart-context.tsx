@@ -37,7 +37,7 @@ export function ChartProvider({
   const value = useMemo(() => ({ groups, natures, flash }), [groups, natures, flash]);
   return (
     <ChartContext value={value}>
-      <div className="space-y-6">
+      <div className="space-y-4">
         {message ? (
           <Alert variant="success" role="status">
             {message}

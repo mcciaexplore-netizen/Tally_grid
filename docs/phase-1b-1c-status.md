@@ -1,4 +1,4 @@
-# Phase 1B, 1C and the start of Phase 2: status, evidence and gaps
+# Phase 1B, 1C, the start of Phase 2 and the UI/UX transformation: status, evidence and gaps
 
 > Date: 2026-11-30 / 2026-12-01. Built locally under delegated execution (D-026). Not pushed. **Not production-ready**: CI has never run, hosted behaviour is unverified, SD-02 and SD-13 are open, backups are untested, and every accounting default below is PROVISIONAL (nothing is CA-approved).
 
@@ -39,3 +39,9 @@ Opening balances, GST, invoices and stock do not exist; P&L and Balance Sheet ar
 
 ## 5. Interruption note
 During the first re-run of the browser tests after the last test fixes the computer went to sleep for many hours (Docker Desktop and the dev server stopped), so that re-run ended with "Test ended" rather than a product failure. Docker Desktop was started again, the stack came back healthy with its data, and the full gate was run again from the start (section 2).
+
+## 6. Update 2026-12-01: UI/UX transformation, opening balances, GitHub check
+**What was added:** application shell and dashboard, data-table kit, redesigned screens (D-056), opening balances as an owner-accepted interim journal (D-055/D-056), Go To entry for opening balances, wider post-sign-in return targets, design system and UI audit documents with 60 before and 60 after screenshots, GitHub/CI status (`docs/github-ci-status.md`).
+**Final gate (`pnpm verify`, 2026-12-01, exit 0):** hygiene, format, lint, typecheck green; **unit 1280 passed (+4 expected fail)**; **database/Auth 689 passed**; production build and bundle scan green; **browser 37 passed, 0 failed** (new: shell and dashboard, opening balances, filters; helpers hardened against a Go To redirect race and a refused repeated two-step code).
+**Found by running things and fixed:** an extra demo company left by a test run broke two tests (demo data reset); a sign-in helper trusted a momentary URL before the two-step redirect (now waits for the real redirect, retries a refused code once); footer text became a second match for a provisional-notice assertion.
+**Open items for the owner:** the first CI run on GitHub has not been seen (the two local commits are not pushed); the dependency audit reports one critical dev-time advisory (cross-spawn via ESLint) whose patched version is blocked by the 7-day release-age rule until 2026-12-06 (decision A or B in `docs/github-ci-status.md`); screen-reader and non-Edge testing; every CA item remains owner-accepted interim, not CA-approved.

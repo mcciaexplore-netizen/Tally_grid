@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { Icon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
+import { cn } from "@/lib/utils";
 import {
   getVoucher,
   getVoucherFormData,
@@ -19,42 +21,88 @@ import {
   type VoucherNotice,
 } from "@/modules/vouchers";
 import { CompanyNav } from "../../../_components/company-nav";
-import { PostDraftButton, ReplacementButton, ReverseForm } from "../detail-actions";
+import { PostDraftButton } from "../detail-actions";
 import { lineFromSaved } from "../entry-model";
 import { one } from "../format";
 import { VoucherForm } from "../voucher-form";
-import { Chain, LinesTable, VoucherOverview } from "../voucher-view";
+import { CorrectionsCard, RelatedVouchers, VoucherDocument } from "../voucher-view";
 
 export const metadata: Metadata = { title: "Voucher" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** What a page shows after an action sent the person here: fixed words and the facts of the voucher, never URL text. */
-function noticeText(notice: VoucherNotice, voucher: VoucherDetail, base: string): ReactNode {
+const actionLink = cn(buttonVariants({ variant: "outline", size: "sm" }), "h-10 sm:h-8");
+
+/**
+ * What a page shows after an action sent the person here: fixed words and the facts of the voucher, never URL text,
+ * with the next things a person usually wants to do (only what this person may do).
+ */
+function noticeContent(
+  notice: VoucherNotice,
+  voucher: VoucherDetail,
+  base: string,
+  can: { create: boolean; reverse: boolean },
+): { text: ReactNode; actions?: ReactNode } | null {
   switch (notice) {
     case "saved":
-      return "Draft saved. Keep editing it, or post it when it is ready.";
+      return { text: "Draft saved. Keep editing it, or post it when it is ready." };
     case "posted":
-      return `Posted as ${numberLabel(voucher.number)}. It is now part of your books and can no longer be edited; a mistake is corrected by reversing it.`;
-    case "reversed":
-      return (
-        <>
-          Voucher reversed.
-          {voucher.reversedBy ? (
-            <>
-              {" "}
-              The reversal is{" "}
-              <Link className="font-medium underline underline-offset-4" href={`${base}/${voucher.reversedBy.id}`}>
-                voucher {numberLabel(voucher.reversedBy.number)}
+      return {
+        text: (
+          <>
+            <p className="font-medium">Posted as {numberLabel(voucher.number)}. It is now part of your books.</p>
+            <p className="text-muted-foreground text-xs">
+              It can no longer be edited; a mistake is corrected by reversing it.
+            </p>
+          </>
+        ),
+        actions: (
+          <>
+            {can.create ? (
+              <Link className={actionLink} href={`${base}/new?type=${voucher.type}`}>
+                <Icon name="plus" className="size-3.5" />
+                New {VOUCHER_TYPE_LABELS[voucher.type].toLowerCase()}
               </Link>
-              .
-            </>
-          ) : null}{" "}
-          The original is kept unchanged.
-        </>
-      );
+            ) : null}
+            <Link className={actionLink} href={base}>
+              All vouchers
+            </Link>
+            {can.reverse && !voucher.reverses && !voucher.reversedBy ? (
+              <Link className={actionLink} href="#corrections">
+                <Icon name="undo" className="size-3.5" />
+                Reverse
+              </Link>
+            ) : null}
+          </>
+        ),
+      };
+    case "reversed":
+      return {
+        text: (
+          <>
+            Voucher reversed.
+            {voucher.reversedBy ? (
+              <>
+                {" "}
+                The reversal is{" "}
+                <Link className="font-medium underline underline-offset-4" href={`${base}/${voucher.reversedBy.id}`}>
+                  voucher {numberLabel(voucher.reversedBy.number)}
+                </Link>
+                .
+              </>
+            ) : null}{" "}
+            The original is kept unchanged.
+          </>
+        ),
+        actions:
+          can.create && voucher.reversedBy && !voucher.replacedBy ? (
+            <Link className={actionLink} href="#corrections">
+              Replace it
+            </Link>
+          ) : null,
+      };
     case "replacement":
-      return "Replacement draft created from the reversed voucher. Fix what was wrong, then post it.";
+      return { text: "Replacement draft created from the reversed voucher. Fix what was wrong, then post it." };
     default:
       return null;
   }
@@ -100,19 +148,36 @@ export default async function VoucherPage({
       : voucher.status === "discarded"
         ? "This draft was discarded. It never reached your books."
         : "A draft is not part of your books until it is posted. You can change it freely until then.";
-  const notice = isVoucherNotice(noticeParam) ? noticeText(noticeParam, voucher, base) : null;
-  const reversible = voucher.status === "posted" && !voucher.reversedBy && !voucher.reverses;
+  const notice = isVoucherNotice(noticeParam)
+    ? noticeContent(noticeParam, voucher, base, { create: canCreate, reverse: canReverse })
+    : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="space-y-5">
-        <PageHeader title={title} back={{ href: base, label: "Back to vouchers" }} description={description} />
+        <PageHeader
+          title={title}
+          back={{ href: base, label: "Back to vouchers" }}
+          description={description}
+          actions={
+            !notice && voucher.status === "posted" && canCreate ? (
+              <Link className={actionLink} href={`${base}/new?type=${voucher.type}`}>
+                <Icon name="plus" className="size-3.5" />
+                New {typeLabel.toLowerCase()}
+              </Link>
+            ) : undefined
+          }
+        />
         <CompanyNav companyId={companyId} permissions={permissions} current="/vouchers" />
       </div>
 
       {notice ? (
-        <Alert variant="success" role="status">
-          {notice}
+        <Alert variant="success" role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Icon name="check" className="text-success mt-0.5 size-4 shrink-0" />
+            <div className="min-w-0">{notice.text}</div>
+          </div>
+          {notice.actions ? <div className="flex flex-wrap items-center gap-2">{notice.actions}</div> : null}
         </Alert>
       ) : null}
 
@@ -143,20 +208,12 @@ export default async function VoucherPage({
           canPost={canPost}
         />
       ) : (
-        <>
-          <VoucherOverview voucher={voucher} />
-          <section aria-labelledby="lines-heading" className="space-y-2">
-            <h2 id="lines-heading" className="text-base font-semibold">
-              Lines
-            </h2>
-            <LinesTable voucher={voucher} />
-          </section>
-        </>
+        <VoucherDocument voucher={voucher} />
       )}
 
       {voucher.status === "draft" && !form && canPost ? (
-        <section aria-labelledby="post-heading" className="space-y-2">
-          <h2 id="post-heading" className="text-base font-semibold">
+        <section aria-labelledby="post-heading" className="bg-card space-y-2 rounded-lg border p-4 sm:p-5">
+          <h2 id="post-heading" className="text-[15px] font-semibold">
             Post this draft
           </h2>
           <p className="text-muted-foreground text-sm">
@@ -167,48 +224,16 @@ export default async function VoucherPage({
         </section>
       ) : null}
 
-      <Chain voucher={voucher} base={base} />
-
-      {reversible && canReverse ? (
-        <section aria-labelledby="reverse-heading">
-          <Card>
-            <CardHeader>
-              <CardTitle id="reverse-heading">Reverse this voucher</CardTitle>
-              <CardDescription>
-                A posted voucher is never edited. Reversing posts a new voucher on the date below with every debit and
-                credit swapped, and keeps this one unchanged. A reversal cannot itself be reversed; correct a mistake
-                with a replacement.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ReverseForm companyId={companyId} voucherId={voucher.id} today={todayInIndia()} />
-            </CardContent>
-          </Card>
-        </section>
-      ) : null}
-
-      {voucher.status === "posted" && voucher.reverses ? (
-        <Alert variant="info">
-          This voucher is itself a reversal, so it cannot be reversed or edited. To correct the original, use its page.
-        </Alert>
-      ) : null}
-
-      {voucher.status === "posted" && voucher.reversedBy && !voucher.replacedBy && canCreate ? (
-        <section aria-labelledby="replace-heading">
-          <Card>
-            <CardHeader>
-              <CardTitle id="replace-heading">Correct it with a replacement</CardTitle>
-              <CardDescription>
-                This voucher has been reversed. Create a draft pre-filled with its lines, fix what was wrong, then post
-                it.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ReplacementButton companyId={companyId} voucherId={voucher.id} />
-            </CardContent>
-          </Card>
-        </section>
-      ) : null}
+      <div className="grid items-start gap-4 empty:hidden lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">
+        <RelatedVouchers voucher={voucher} base={base} />
+        <CorrectionsCard
+          voucher={voucher}
+          companyId={companyId}
+          today={todayInIndia()}
+          canReverse={canReverse}
+          canCreate={canCreate}
+        />
+      </div>
     </div>
   );
 }

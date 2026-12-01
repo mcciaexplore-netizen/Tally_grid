@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { companyCrumbs } from "./company-breadcrumbs";
+
+const ID = "0b8c4a7e-3d52-4f0a-9d63-1f2e3a4b5c6d";
+const VOUCHER = "11111111-2222-4333-8444-555555555555";
+const crumbs = (path: string) => companyCrumbs(`/companies/${ID}${path}`, ID, "Sharma Traders");
+
+describe("companyCrumbs", () => {
+  it("shows only the company on the dashboard, as the current page", () => {
+    expect(crumbs("")).toEqual([{ label: "Sharma Traders" }]);
+  });
+
+  it("links every item but the last", () => {
+    expect(crumbs("/vouchers")).toEqual([{ label: "Sharma Traders", href: `/companies/${ID}` }, { label: "Vouchers" }]);
+    expect(crumbs("/reports/day-book")).toEqual([
+      { label: "Sharma Traders", href: `/companies/${ID}` },
+      { label: "Reports", href: `/companies/${ID}/reports` },
+      { label: "Day Book" },
+    ]);
+  });
+
+  it("never shows an id: it reads Details", () => {
+    const trail = crumbs(`/vouchers/${VOUCHER}`);
+    expect(trail.map((c) => c.label)).toEqual(["Sharma Traders", "Vouchers", "Details"]);
+    expect(trail.at(-1)).toEqual({ label: "Details" });
+  });
+
+  it("names the new-voucher page", () => {
+    expect(crumbs("/vouchers/new").map((c) => c.label)).toEqual(["Sharma Traders", "Vouchers", "New voucher"]);
+  });
+
+  it("falls back to a readable label for an unknown segment", () => {
+    expect(crumbs("/some-new-page").at(-1)).toEqual({ label: "Some new page" });
+  });
+});

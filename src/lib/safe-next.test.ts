@@ -11,6 +11,11 @@ describe("safeNextPath (open-redirect guard)", () => {
     `/companies/${ID}`,
     `/companies/${ID}/members`,
     `/companies/${ID}/audit`,
+    `/companies/${ID}/accounts`,
+    `/companies/${ID}/parties`,
+    `/companies/${ID}/vouchers`,
+    `/companies/${ID}/reports`,
+    `/companies/${ID}/settings`,
   ])("allows %s", (v) => expect(safeNextPath(v)).toBe(v));
   it.each([
     "https://evil.example/companies",
@@ -20,6 +25,9 @@ describe("safeNextPath (open-redirect guard)", () => {
     "/companies/x/members",
     `/companies/${ID}/members/../../..`,
     `/companies/${ID}/secret`,
+    `/companies/${ID}/vouchers/new?type=payment`,
+    `/companies/${ID}/reports/../members`,
+    `/companies/${ID}/vouchers//evil.example`,
     "/invitations/accept?x=1",
     "/invitations/accept#t=abc",
     "javascript:alert(1)",

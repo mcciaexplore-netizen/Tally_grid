@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
@@ -44,7 +43,7 @@ export default async function FinancialYearsPage({ params }: { params: Promise<{
           aria-labelledby="years-heading"
           className={`space-y-3 ${canManage ? "lg:col-span-2" : "lg:col-span-3"}`}
         >
-          <h2 id="years-heading" className="text-base font-semibold">
+          <h2 id="years-heading" className="text-[15px] font-semibold">
             Your financial years
           </h2>
           {view.years.length === 0 ? (
@@ -54,48 +53,46 @@ export default async function FinancialYearsPage({ params }: { params: Promise<{
                 : "Someone with permission to manage financial years needs to create the first one."}
             </EmptyState>
           ) : (
-            <Card>
-              <ul className="divide-y" aria-label="Financial years">
-                {view.years.map((y) => (
-                  <li key={y.id} className="space-y-3 px-5 py-4 sm:px-6">
-                    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                      <div className="min-w-0">
-                        <p className="text-base font-semibold">{y.label}</p>
-                        <p className="text-muted-foreground text-sm">
-                          {readableDate(y.startDate)} to {readableDate(y.endDate)}
-                        </p>
-                      </div>
-                      <Badge variant={y.status === "open" ? "success" : "warning"} className="capitalize">
-                        {y.status}
-                      </Badge>
+            <ul aria-label="Financial years" className="bg-card divide-y rounded-lg border">
+              {view.years.map((y) => (
+                <li key={y.id} className="space-y-2 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <div className="min-w-0 flex-1 basis-44">
+                      <p className="text-[13px] leading-5 font-semibold">{y.label}</p>
+                      <p className="text-muted-foreground text-xs tabular-nums">
+                        {readableDate(y.startDate)} to {readableDate(y.endDate)}
+                      </p>
                     </div>
-                    {y.status === "locked" && y.statusReason ? (
-                      <p className="text-muted-foreground text-sm">Reason: {y.statusReason}</p>
-                    ) : null}
+                    <Badge variant={y.status === "open" ? "success" : "warning"} className="capitalize">
+                      {y.status}
+                    </Badge>
                     {canManage && y.status === "open" ? (
                       <LockButton companyId={companyId} yearId={y.id} label={y.label} />
                     ) : null}
-                    {canUnlock && y.status === "locked" ? (
-                      <ReopenForm companyId={companyId} yearId={y.id} label={y.label} />
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </Card>
+                  </div>
+                  {y.status === "locked" && y.statusReason ? (
+                    <p className="text-muted-foreground text-[13px]">Reason: {y.statusReason}</p>
+                  ) : null}
+                  {canUnlock && y.status === "locked" ? (
+                    <ReopenForm companyId={companyId} yearId={y.id} label={y.label} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           )}
         </section>
 
         {canManage ? (
-          <section aria-labelledby="new-year-heading">
-            <Card>
-              <CardHeader>
-                <CardTitle id="new-year-heading">Create a financial year</CardTitle>
-                <CardDescription>
-                  The dates are suggested from the company&apos;s start month. You can change them.
-                </CardDescription>
-              </CardHeader>
-              <CreateYearForm companyId={companyId} suggestion={view.suggestion} />
-            </Card>
+          <section aria-labelledby="new-year-heading" className="bg-card rounded-lg border">
+            <div className="space-y-1 border-b px-4 py-3">
+              <h2 id="new-year-heading" className="text-[15px] font-semibold">
+                Create a financial year
+              </h2>
+              <p className="text-muted-foreground text-[13px]">
+                The dates are suggested from the company&apos;s start month. You can change them.
+              </p>
+            </div>
+            <CreateYearForm companyId={companyId} suggestion={view.suggestion} />
           </section>
         ) : null}
       </div>

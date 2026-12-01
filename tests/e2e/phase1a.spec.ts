@@ -33,10 +33,13 @@ test.describe("company creation and the audit trail", () => {
 
     const name = `Acme ${Date.now()}`;
     const id = await createCompanyAs(page, name, u.email);
-    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible(); // the dashboard's title is the company name
+    // the member list (the creator is the Owner) lives on the Settings page now
+    await page.goto(`/companies/${id}/settings`);
     await expect(page.getByRole("cell", { name: "Owner" })).toBeVisible();
+    await page.goto(`/companies/${id}`);
     const nav = page.getByRole("navigation", { name: "Company sections" });
-    for (const link of ["Overview", "Members", "Roles", "Financial years", "Audit log"]) {
+    for (const link of ["Dashboard", "Members", "Roles", "Financial years", "Audit log", "Settings"]) {
       await expect(nav.getByRole("link", { name: link })).toBeVisible();
     }
 
@@ -44,8 +47,8 @@ test.describe("company creation and the audit trail", () => {
     await page.goto("/companies");
     await expect(page.getByRole("link", { name: new RegExp(name) })).toBeVisible();
 
-    // profile edit (Owner has company.update)
-    await page.goto(`/companies/${id}`);
+    // profile edit (Owner has company.update), on the Settings page
+    await page.goto(`/companies/${id}/settings`);
     await page.getByLabel("Company name").fill(`${name} Renamed`);
     await page.getByRole("button", { name: "Save profile" }).click();
     await expect(page.getByRole("status")).toHaveText("Profile saved.");
@@ -231,7 +234,7 @@ test.describe("permissions and cross-tenant refusal on every new route", () => {
   }) => {
     await signInAndWait(page, "bob");
     const sharma = company("sharma").id;
-    await page.goto(`/companies/${sharma}`);
+    await page.goto(`/companies/${sharma}/settings`);
     const nav = page.getByRole("navigation", { name: "Company sections" });
     await expect(nav.getByRole("link", { name: "Members" })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Audit log" })).toHaveCount(0);

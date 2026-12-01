@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Icon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { PageContainer } from "@/components/ui/page-container";
 import { getMfaPageState } from "@/lib/auth/session.next.server";
 import { safeNextPath } from "@/lib/safe-next";
 import { MfaPanel } from "./mfa-panel";
@@ -15,25 +19,14 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
   const destination = safeNextPath(next);
   const done = state.user.aal === "aal2";
   return (
-    <div className="mx-auto w-full max-w-lg pt-2 sm:pt-8">
-      <Card>
+    <PageContainer narrow className="max-w-lg sm:py-12">
+      <Card className="rounded-lg">
         <CardHeader className="flex flex-col items-center gap-3 text-center">
           <span
             aria-hidden="true"
-            className="bg-accent text-accent-foreground grid size-12 place-items-center rounded-full"
+            className="bg-accent text-accent-foreground grid size-11 place-items-center rounded-lg"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="size-6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 3 5 6v5c0 4.5 3 8.2 7 10 4-1.8 7-5.5 7-10V6l-7-3Z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
+            <Icon name="shield" className="size-5" />
           </span>
           <h1 className="text-xl font-semibold tracking-tight">Two-step verification</h1>
           <CardDescription className="max-w-sm">
@@ -42,14 +35,22 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
         </CardHeader>
         <CardContent>
           {done ? (
-            <Alert variant="success" role="status">
-              This session is two-step verified.
-            </Alert>
+            <div className="space-y-4">
+              <Alert variant="success" role="status">
+                This session is two-step verified.
+              </Alert>
+              <Link
+                href={destination}
+                className={buttonVariants({ variant: "outline", className: "h-11 w-full sm:h-9" })}
+              >
+                Continue
+              </Link>
+            </div>
           ) : (
             <MfaPanel verifiedFactorId={state.verifiedFactorId} next={destination} />
           )}
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

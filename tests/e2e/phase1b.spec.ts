@@ -41,7 +41,12 @@ test.describe("chart of accounts", () => {
     await nav.getByRole("link", { name: "Accounts" }).click();
     await expect(page).toHaveURL(new RegExp(`/companies/${id}/accounts$`));
     await expect(page.getByRole("heading", { name: "Chart of accounts", level: 1 })).toBeVisible();
-    await expect(page.getByText(/provisional until your Chartered Accountant confirms/i)).toBeVisible();
+    await expect(
+      page
+        .getByRole("main")
+        .getByText(/provisional until your Chartered Accountant confirms/i)
+        .first(),
+    ).toBeVisible();
     await expect(page.getByText("Start empty: add your own groups")).toBeVisible();
 
     // load the starter chart: 26 provisional groups, nothing locked

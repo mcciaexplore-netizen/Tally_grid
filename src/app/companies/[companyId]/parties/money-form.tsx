@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useId, useRef, useState, type FormEvent } from "react";
+import { useActionState, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Icon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
@@ -28,6 +29,9 @@ import {
  */
 
 export type Direction = "receive" | "pay";
+
+/** 44px controls on a phone, 36px from the tablet width up. */
+const CONTROL = "h-11 sm:h-9";
 
 const COPY: Record<Direction, { submit: string; hint: string; narration: (party: string) => string }> = {
   receive: {
@@ -108,10 +112,10 @@ function MoneyForm({
   const onSubmit = (event: FormEvent<HTMLFormElement>) => submitByHand(formAction, check)(event);
 
   return (
-    <form action={formAction} onSubmit={onSubmit} className="space-y-4" noValidate>
+    <form action={formAction} onSubmit={onSubmit} className="space-y-3" noValidate>
       <input type="hidden" name="partyLedgerId" value={partyId} />
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1.4fr)]">
         <Field id={`${uid}-account`} label="Cash or bank account" hint={copy.hint}>
           <Select
             id={`${uid}-account`}
@@ -121,6 +125,7 @@ function MoneyForm({
             onChange={(event) => setAccountId(event.target.value)}
             aria-invalid={showAccountProblem || undefined}
             aria-describedby={`${uid}-account-hint${showAccountProblem ? ` ${uid}-account-error` : ""}`}
+            className={CONTROL}
           >
             <option value="">Choose an account…</option>
             {accounts.map((a) => (
@@ -130,7 +135,7 @@ function MoneyForm({
             ))}
           </Select>
           {showAccountProblem ? (
-            <p id={`${uid}-account-error`} className="text-destructive text-sm">
+            <p id={`${uid}-account-error`} className="text-destructive text-[13px]">
               Choose the cash or bank account.
             </p>
           ) : null}
@@ -150,9 +155,10 @@ function MoneyForm({
             onChange={(event) => setAmount(event.target.value)}
             aria-invalid={showAmountProblem || undefined}
             aria-describedby={`${uid}-amount-hint${showAmountProblem ? ` ${uid}-amount-error` : ""}`}
+            className={`${CONTROL} tabular-nums`}
           />
           {showAmountProblem ? (
-            <p id={`${uid}-amount-error`} className="text-destructive text-sm" aria-live="polite">
+            <p id={`${uid}-amount-error`} className="text-destructive text-[13px]" aria-live="polite">
               {problem}
             </p>
           ) : null}
@@ -165,6 +171,7 @@ function MoneyForm({
             required
             value={date}
             onChange={(event) => setDate(event.target.value)}
+            className={CONTROL}
           />
         </Field>
         <Field id={`${uid}-narration`} label="Narration (optional)">
@@ -175,18 +182,19 @@ function MoneyForm({
             autoComplete="off"
             value={narration}
             onChange={(event) => setNarration(event.target.value)}
+            className={CONTROL}
           />
         </Field>
       </div>
 
       {canPost ? null : (
-        <p className="text-muted-foreground text-sm">
+        <p className="text-muted-foreground text-[13px]">
           You can enter this, but you do not have posting rights: it will be saved as a draft for someone to post.
         </p>
       )}
 
       {state.error ? (
-        <Alert variant="error" role="alert">
+        <Alert variant="error" role="alert" className="px-3 py-2 text-[13px]">
           {state.error}
           {isFinancialYearProblem(state.token) && canOpenYears ? (
             <>
@@ -202,7 +210,7 @@ function MoneyForm({
         </Alert>
       ) : null}
       {state.done ? (
-        <Alert variant="success" role="status">
+        <Alert variant="success" role="status" className="px-3 py-2 text-[13px]">
           {state.message}
           {canViewVouchers ? (
             <>
@@ -220,7 +228,7 @@ function MoneyForm({
         </Alert>
       ) : null}
 
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending} className={CONTROL}>
         {pending ? "Saving…" : copy.submit}
       </Button>
     </form>
@@ -228,9 +236,11 @@ function MoneyForm({
 }
 
 /**
- * The two buttons and the form they open, on a party's page. `initial` opens a form straight away (the list's row
- * buttons link here with `?action=receive` or `?action=pay`). The idempotency key lives here, so switching between
- * Receive and Pay never reuses one that was already spent.
+ * The balance block, the two buttons and the form they open, on a party's page. `hero` is the server-rendered balance
+ * content shown on the left of the card; the Receive / Pay buttons sit on its right and the form opens below it, inside
+ * the same card. `initial` opens a form straight away (the list's row buttons link here with `?action=receive` or
+ * `?action=pay`). The idempotency key lives here, so switching between Receive and Pay never reuses one that was
+ * already spent.
  */
 export function MoneyPanel({
   companyId,
@@ -244,6 +254,7 @@ export function MoneyPanel({
   canViewVouchers,
   canOpenYears,
   accountsHref,
+  hero,
 }: {
   companyId: string;
   partyId: string;
@@ -257,6 +268,7 @@ export function MoneyPanel({
   canViewVouchers: boolean;
   canOpenYears: boolean;
   accountsHref: string;
+  hero: ReactNode;
 }) {
   const panelId = useId();
   const [open, setOpen] = useState<Direction | null>(initial);
@@ -266,28 +278,33 @@ export function MoneyPanel({
     <Button
       type="button"
       variant={open === direction ? "default" : "outline"}
+      className="h-11 flex-1 sm:h-9 sm:flex-none"
       aria-expanded={open === direction}
       aria-controls={open === direction ? panelId : undefined}
       onClick={() => toggle(direction)}
     >
+      <Icon name={direction === "receive" ? "arrow-down" : "arrow-up"} />
       {COPY[direction].submit}
     </Button>
   );
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {button("receive")}
-        {button("pay")}
+    <div className="bg-card overflow-hidden rounded-lg border">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 p-4 sm:p-5">
+        {hero}
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          {button("receive")}
+          {button("pay")}
+        </div>
       </div>
       {open ? (
         <div
           id={panelId}
           role="group"
           aria-label={open === "receive" ? `Receive money from ${partyName}` : `Pay money to ${partyName}`}
-          className="bg-muted/40 rounded-lg border p-4"
+          className="bg-muted/40 space-y-3 border-t p-4 sm:p-5"
         >
           {accounts.length === 0 ? (
-            <Alert variant="info">
+            <Alert variant="info" className="px-3 py-2 text-[13px]">
               There is no cash or bank account yet. Add a ledger under an asset group (for example Cash-in-hand or Bank
               Accounts) in{" "}
               <Link href={accountsHref} className="font-medium underline underline-offset-4">

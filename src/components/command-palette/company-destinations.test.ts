@@ -10,7 +10,7 @@ const labelsFor = (permissions: readonly string[]) => companyDestinations(COMPAN
 describe("companyDestinations", () => {
   it("offers everything to a holder of every permission, in display order", () => {
     expect(labelsFor(PERMISSIONS)).toEqual([
-      "Overview",
+      "Dashboard",
       "Members",
       "Roles",
       "Financial years",
@@ -19,9 +19,11 @@ describe("companyDestinations", () => {
       "Vouchers",
       "Reports",
       "Audit log",
+      "Settings",
       "Day Book",
       "Ledger statement",
       "Trial Balance",
+      "Opening balances",
       "New voucher: Payment",
       "New voucher: Receipt",
       "New voucher: Contra",
@@ -36,16 +38,18 @@ describe("companyDestinations", () => {
   it("hides what a Viewer may not open and offers no voucher creation", () => {
     const labels = labelsFor(SYSTEM_ROLES.Viewer);
     expect(labels).toEqual([
-      "Overview",
+      "Dashboard",
       "Members",
       "Financial years",
       "Accounts",
       "Parties",
       "Vouchers",
       "Reports",
+      "Settings",
       "Day Book",
       "Ledger statement",
       "Trial Balance",
+      "Opening balances",
     ]);
     expect(labels).not.toContain("Roles");
     expect(labels).not.toContain("Audit log");
@@ -73,7 +77,7 @@ describe("companyDestinations", () => {
 
   it("builds paths inside the company, with the voucher type in the query string", () => {
     const byLabel = new Map(companyDestinations(COMPANY, PERMISSIONS).map((d) => [d.label, d.href]));
-    expect(byLabel.get("Overview")).toBe(`/companies/${COMPANY}`);
+    expect(byLabel.get("Dashboard")).toBe(`/companies/${COMPANY}`);
     expect(byLabel.get("Members")).toBe(`/companies/${COMPANY}/members`);
     expect(byLabel.get("Trial Balance")).toBe(`/companies/${COMPANY}/reports/trial-balance`);
     expect(byLabel.get("New voucher: Contra")).toBe(`/companies/${COMPANY}/vouchers/new?type=contra`);
@@ -92,7 +96,10 @@ describe("companyDestinations", () => {
   });
 
   it("accepts the permission list as any iterable (a Set from the server)", () => {
-    expect(companyDestinations(COMPANY, new Set(["company.view"])).map((d) => d.label)).toEqual(["Overview"]);
+    expect(companyDestinations(COMPANY, new Set(["company.view"])).map((d) => d.label)).toEqual([
+      "Dashboard",
+      "Settings",
+    ]);
   });
 });
 

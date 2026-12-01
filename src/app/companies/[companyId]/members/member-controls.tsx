@@ -15,7 +15,7 @@ export interface RoleOption {
 function RowMessages({ state }: { state: FormState }) {
   if (!state.error && !state.message) return null;
   return (
-    <div className="max-w-64">
+    <div className="max-w-64 text-left text-[13px] whitespace-normal">
       <FormMessages state={state} />
     </div>
   );
@@ -46,7 +46,7 @@ export function RoleSelect({
           id={`role-${memberUserId}`}
           name="roleId"
           defaultValue={currentRoleId ?? ""}
-          className="h-9 min-w-0 flex-1"
+          className="h-11 w-36 min-w-0 text-[13px] sm:h-9"
         >
           {roles.map((r) => (
             <option key={r.id} value={r.id}>
@@ -58,7 +58,7 @@ export function RoleSelect({
           type="submit"
           size="sm"
           variant="outline"
-          className="h-9 shrink-0"
+          className="h-11 shrink-0 sm:h-9"
           disabled={pending}
           aria-label={`Change role of ${memberLabel}`}
         >
@@ -93,7 +93,7 @@ export function StatusButton({
           type="submit"
           size="sm"
           variant="outline"
-          className="h-9"
+          className="h-11 sm:h-9"
           disabled={pending}
           aria-label={`${verb} ${memberLabel}`}
         >
@@ -164,7 +164,7 @@ export function RevokeButton({
         type="submit"
         size="sm"
         variant="destructive"
-        className="h-9"
+        className="h-11 sm:h-9"
         disabled={pending}
         aria-label={`Revoke invitation for ${email}`}
       >

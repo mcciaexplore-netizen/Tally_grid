@@ -3,8 +3,8 @@
 import { useActionState, useState, useTransition, type ReactNode } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Field } from "../../companies/_components/form-ui";
 import { startEnrollmentAction, verifyMfaAction, type VerifyState } from "./actions";
 
 const INITIAL: VerifyState = { error: null };
@@ -33,7 +33,7 @@ function CodeForm({ factorId, next, label }: { factorId: string; next: string; l
           {state.error}
         </Alert>
       ) : null}
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="h-11 w-full sm:h-10" disabled={pending}>
         {pending ? "Checking…" : "Verify"}
       </Button>
     </form>
@@ -53,11 +53,11 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
     <li className="flex gap-3">
       <span
         aria-hidden="true"
-        className="bg-primary text-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-sm font-semibold"
+        className="bg-primary text-primary-foreground grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold"
       >
         {n}
       </span>
-      <div className="min-w-0 flex-1 space-y-2 pt-0.5 text-sm">{children}</div>
+      <div className="min-w-0 flex-1 space-y-2 text-sm leading-6">{children}</div>
     </li>
   );
 }
@@ -83,7 +83,7 @@ export function MfaPanel({ verifiedFactorId, next }: { verifiedFactorId: string 
             <p>Type or paste this key (account name: Khata Grid; type: time based):</p>
             <code
               data-testid="mfa-secret"
-              className="bg-muted block rounded-lg border px-4 py-3 text-center font-mono text-lg font-semibold tracking-wider break-words select-all text-balance"
+              className="bg-muted block rounded-lg border px-4 py-3 text-center font-mono text-base font-semibold tracking-wider break-words select-all text-balance sm:text-lg"
             >
               {grouped(enrol.secret)}
             </code>
@@ -106,8 +106,8 @@ export function MfaPanel({ verifiedFactorId, next }: { verifiedFactorId: string 
   return (
     <div className="space-y-5">
       <div className="bg-muted/50 space-y-1.5 rounded-lg border p-4">
-        <h2 className="text-sm font-semibold">Why is this required?</h2>
-        <p className="text-muted-foreground text-sm">
+        <h2 className="text-[15px] font-semibold">Why is this required?</h2>
+        <p className="text-muted-foreground text-[13px] leading-5">
           Two-step verification is required for Owner and Admin roles, which can manage members, roles and locked
           financial years. It adds a six-digit code from an authenticator app to your password, so a stolen password
           alone is not enough.
@@ -124,7 +124,7 @@ export function MfaPanel({ verifiedFactorId, next }: { verifiedFactorId: string 
       <Button
         type="button"
         size="lg"
-        className="w-full"
+        className="h-11 w-full sm:h-10"
         disabled={pending}
         onClick={() =>
           startTransition(async () => {

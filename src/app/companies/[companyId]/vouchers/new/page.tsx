@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Icon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
 import { PageHeader } from "@/components/ui/page-header";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
@@ -55,10 +56,16 @@ export default async function NewVoucherPage({
             <li key={t}>
               <Link
                 href={`${base}/new?type=${t}`}
-                className="bg-card hover:bg-muted focus-visible:ring-ring block rounded-xl border p-4 shadow-xs outline-none focus-visible:ring-2"
+                className="bg-card hover:border-primary/50 hover:bg-accent/40 focus-visible:ring-ring group flex h-full items-start justify-between gap-3 rounded-lg border p-4 outline-none transition-colors focus-visible:ring-2"
               >
-                <span className="block font-semibold">{VOUCHER_TYPE_LABELS[t]}</span>
-                <span className="text-muted-foreground block text-sm">{TYPE_GUIDANCE[t].summary}</span>
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-semibold">{VOUCHER_TYPE_LABELS[t]}</span>
+                  <span className="text-muted-foreground mt-0.5 block text-sm">{TYPE_GUIDANCE[t].summary}</span>
+                </span>
+                <Icon
+                  name="arrow-right"
+                  className="text-muted-foreground group-hover:text-primary mt-1 size-4 shrink-0 transition-colors"
+                />
               </Link>
             </li>
           ))}
@@ -74,7 +81,7 @@ export default async function NewVoucherPage({
         <PageHeader
           title={`New ${typeLabel.toLowerCase()} voucher`}
           back={{ href: base, label: "Back to vouchers" }}
-          description="Save it as a draft first; a draft is not part of your books until it is posted."
+          description="A draft is not part of your books until it is posted."
         />
         <CompanyNav companyId={companyId} permissions={data.permissions} current="/vouchers" />
       </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMOUNT_MESSAGES, amountProblem, isFinancialYearProblem } from "./party-model";
+import { AMOUNT_MESSAGES, amountProblem, isFinancialYearProblem, matchesQuery, partyInitials } from "./party-model";
 
 describe("amountProblem", () => {
   it("accepts positive amounts with at most two decimals", () => {
@@ -38,5 +38,26 @@ describe("isFinancialYearProblem", () => {
     expect(isFinancialYearProblem("kg_forbidden")).toBe(false);
     expect(isFinancialYearProblem(null)).toBe(false);
     expect(isFinancialYearProblem(undefined)).toBe(false);
+  });
+});
+
+describe("partyInitials", () => {
+  it("takes the first letter of the first two words and skips symbols", () => {
+    expect(partyInitials("Mehta & Sons")).toBe("MS");
+    expect(partyInitials("rathi wholesale traders")).toBe("RW");
+    expect(partyInitials("Cash")).toBe("C");
+    expect(partyInitials("  ")).toBe("?");
+    expect(partyInitials("& -")).toBe("?");
+  });
+});
+
+describe("matchesQuery", () => {
+  const row = { name: "Mehta & Sons", code: "C-001" };
+  it("matches the name or the code, ignoring case and surrounding spaces", () => {
+    expect(matchesQuery(row, "")).toBe(true);
+    expect(matchesQuery(row, "  MEHTA ")).toBe(true);
+    expect(matchesQuery(row, "c-00")).toBe(true);
+    expect(matchesQuery(row, "rathi")).toBe(false);
+    expect(matchesQuery({ name: "Rathi", code: null }, "c-001")).toBe(false);
   });
 });

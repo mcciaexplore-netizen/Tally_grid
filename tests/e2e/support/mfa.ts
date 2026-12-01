@@ -71,8 +71,25 @@ export async function enrolThroughAuth(opts: {
 export async function completeChallenge(page: Page, email: string): Promise<void> {
   const secret = secretFor(email);
   if (!secret) throw new Error(`no e2e TOTP secret for ${email}`);
-  await page.getByLabel("Authentication code").fill(totp(secret));
-  await page.getByRole("button", { name: "Verify" }).click();
+  // The Auth service can refuse a code that was already used for another session within the same 30-second step (many
+  // sign-ins in quick succession): wait for the next step and try again once, with a fresh code.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByLabel("Authentication code").fill(totp(secret));
+    await page.getByRole("button", { name: "Verify" }).click();
+    const accepted = page
+      .waitForURL((u) => !u.pathname.startsWith("/account/mfa"), { timeout: 8_000 })
+      .then(() => "accepted")
+      .catch(() => "pending");
+    const refused = page
+      .getByRole("alert")
+      .filter({ hasText: /not accepted/i })
+      .waitFor({ timeout: 8_000 })
+      .then(() => "refused")
+      .catch(() => "pending");
+    const outcome = await Promise.race([accepted, refused]);
+    if (outcome !== "refused") return;
+    await page.waitForTimeout(30_000 - (Date.now() % 30_000) + 750);
+  }
 }
 
 /** On /account/mfa without a factor: enrol through the UI like a user would, and continue. */

@@ -53,8 +53,12 @@ export async function signIn(
 
 export async function signInAndWait(page: Page, who: "alice" | "bob" | "carol"): Promise<void> {
   await signIn(page, who);
-  await passMfaIfAsked(page, user(who).email); // Owners and Admins are sent to two-step verification (D-048)
-  await expect(page).toHaveURL(/\/companies$/);
+  // Owners and Admins (alice, bob) are ALWAYS sent to two-step verification after a fresh password sign-in (D-048). The
+  // client can show "/companies" for a moment before the server redirect lands, so wait for the real destination
+  // instead of guessing from a transient URL.
+  if (who !== "carol") await page.waitForURL((u) => u.pathname.startsWith("/account/mfa"), { timeout: 20_000 });
+  await passMfaIfAsked(page, user(who).email);
+  await expect(page).toHaveURL((u) => u.pathname === "/companies"); // not "/account/mfa?next=/companies"
 }
 
 export async function sessionCookies(context: BrowserContext) {

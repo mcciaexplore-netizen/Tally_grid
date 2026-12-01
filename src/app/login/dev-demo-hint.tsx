@@ -1,4 +1,4 @@
-import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { devSignInAction } from "./dev-sign-in";
 
@@ -15,10 +15,16 @@ const ACCOUNTS = [
  */
 export function DevDemoHint({ problem }: { problem: string | null }) {
   return (
-    <Alert variant="info" aria-label="Local demo accounts" className="space-y-3">
-      <div>
-        <p className="font-semibold">Developer shortcut: sign in as a demo user</p>
-        <p className="text-xs">
+    <section
+      aria-label="Local demo accounts"
+      className="bg-card mx-auto w-full max-w-md space-y-4 rounded-lg border border-dashed p-4 sm:p-5 lg:max-w-none"
+    >
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="warning">Development only</Badge>
+          <p className="text-sm font-semibold">Sign in as a demo user</p>
+        </div>
+        <p className="text-muted-foreground text-xs">
           Shown only while you run <code>pnpm dev</code>. One click, no password or code to type.
         </p>
       </div>
@@ -29,26 +35,26 @@ export function DevDemoHint({ problem }: { problem: string | null }) {
             : "Demo sign-in failed. Is Docker running? Try: pnpm db:up, pnpm db:setup, pnpm db:seed, then pnpm db:demo-login."}
         </p>
       ) : null}
-      <ul className="space-y-2">
+      <ul className="grid gap-3 lg:grid-cols-3">
         {ACCOUNTS.map((a) => (
-          <li key={a.who} className="flex flex-wrap items-center justify-between gap-2">
+          <li key={a.who} className="bg-muted/40 flex flex-col justify-between gap-3 rounded-lg border p-3">
             <span className="min-w-0 text-xs">
               <strong className="block text-sm">{a.name}</strong>
-              {a.role}
+              <span className="text-muted-foreground">{a.role}</span>
             </span>
             <form action={devSignInAction}>
               <input type="hidden" name="who" value={a.who} />
-              <Button type="submit" size="sm" variant="outline">
+              <Button type="submit" size="sm" variant="outline" className="h-10 w-full sm:h-8">
                 Sign in as {a.name.split(" ")[0]}
               </Button>
             </form>
           </li>
         ))}
       </ul>
-      <p className="text-xs">
+      <p className="text-muted-foreground text-xs">
         Prefer typing? Run <code>pnpm db:demo-login</code> in a terminal: it prints each e-mail, the password and the
         current code.
       </p>
-    </Alert>
+    </section>
   );
 }

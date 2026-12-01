@@ -110,4 +110,59 @@ test.describe("books: chart, parties, receive money, reports", () => {
     expect(other?.status()).toBe(404);
     expect(problems.filter((p) => !/404|Failed to load resource/.test(p))).toEqual([]);
   });
+
+  test("opening balances: an unbalanced entry cannot be posted; a balanced one posts as ONE journal and the books show it", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const problems = watchForProblems(page);
+    const u = await newUser("opening");
+    await signInWith(page, u.email, u.password);
+    await expect(page).toHaveURL(/\/companies$/);
+    const id = await createCompanyAs(page, `Opening Co ${Date.now()}`, u.email);
+
+    await page.goto(`/companies/${id}/financial-years`);
+    await page.getByRole("button", { name: "Create financial year" }).click();
+    await expect(page.getByRole("list", { name: "Financial years" }).getByText("open", { exact: true })).toBeVisible();
+    await page.goto(`/companies/${id}/accounts`);
+    await page.getByRole("button", { name: "Load the starter chart" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Starter chart loaded: 26 groups" })).toBeVisible();
+    await page.getByRole("button", { name: "Add ledger to Cash-in-hand" }).click();
+    const cash = page.getByRole("group", { name: "Add a ledger to Cash-in-hand" });
+    await cash.getByLabel("Ledger name").fill("Cash");
+    await cash.getByRole("button", { name: "Create ledger" }).click();
+    await expect(page.getByText("Ledger added: Cash.")).toBeVisible();
+    await page.getByRole("button", { name: "Add ledger to Capital Account" }).click();
+    const capital = page.getByRole("group", { name: "Add a ledger to Capital Account" });
+    await capital.getByLabel("Ledger name").fill("Owner Capital");
+    await capital.getByRole("button", { name: "Create ledger" }).click();
+    await expect(page.getByText("Ledger added: Owner Capital.")).toBeVisible();
+
+    await page.goto(`/companies/${id}/vouchers/opening`);
+    await expect(page.getByRole("heading", { name: "Opening balances", level: 1 })).toBeVisible();
+    await expect(page.getByText(/Provisional: opening balances are entered as a journal voucher/)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+
+    // only the debit side: not balanced, posting is disabled
+    await page.getByLabel("Debit amount for Cash", { exact: true }).fill("1000");
+    await expect(page.getByText("Not balanced")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save and post" })).toBeDisabled();
+    // the other side makes it balance exactly
+    await page.getByLabel("Credit amount for Owner Capital", { exact: true }).fill("1000");
+    await expect(page.getByText("Balanced", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Save and post" }).click();
+    await expect(page.getByRole("heading", { name: "Opening balances already entered" })).toBeVisible();
+
+    // the books show it: one posted journal, Dr = Cr
+    await page.goto(`/companies/${id}/reports/trial-balance`);
+    await expect(page.getByText("Totals agree")).toBeVisible();
+    const tb = page.getByRole("table", { name: /Trial Balance from/ });
+    await expect(
+      tb.getByRole("row").filter({ hasText: "Cash" }).filter({ hasText: "1,000.00 Dr" }).first(),
+    ).toBeVisible();
+    await expect(
+      tb.getByRole("row").filter({ hasText: "Owner Capital" }).filter({ hasText: "1,000.00 Cr" }).first(),
+    ).toBeVisible();
+    expect(problems.filter((p) => !/404|Failed to load resource/.test(p))).toEqual([]);
+  });
 });

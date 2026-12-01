@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
+import { Icon } from "@/components/icons";
 import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { PageContainer } from "@/components/ui/page-container";
 
 /** Reference id safe to show: only Next.js's opaque `digest` (a hash), and only if it has a plain shape. */
 export function safeDigest(error: unknown): string | null {
@@ -20,25 +21,14 @@ export function safeDigest(error: unknown): string | null {
 export function ErrorView({ error, action }: { error: unknown; action: ReactNode }) {
   const digest = safeDigest(error);
   return (
-    <section role="alert" className="mx-auto w-full max-w-lg pt-2 sm:pt-8">
-      <Card>
-        <CardContent className="flex flex-col items-center gap-4 py-8 text-center sm:py-10">
+    <PageContainer narrow className="max-w-lg sm:py-16">
+      <section role="alert" className="bg-card rounded-lg border px-5 py-8 text-center sm:px-10 sm:py-10">
+        <div className="flex flex-col items-center gap-5">
           <span
             aria-hidden="true"
-            className="bg-danger-soft text-destructive grid size-12 place-items-center rounded-full"
+            className="bg-danger-soft text-destructive grid size-11 place-items-center rounded-lg"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="size-6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 4 3 20h18L12 4Z" />
-              <path d="M12 10v4M12 17.5v.01" />
-            </svg>
+            <Icon name="alert" className="size-5" />
           </span>
           <div className="space-y-2">
             <h1 className="text-xl font-semibold tracking-tight">Something went wrong</h1>
@@ -52,15 +42,15 @@ export function ErrorView({ error, action }: { error: unknown; action: ReactNode
               Reference: <span className="text-foreground font-mono">{digest}</span>
             </p>
           ) : null}
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <div className="flex w-full flex-col items-stretch justify-center gap-2 pt-1 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
             {action}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- global-error has no router context; a full page load is the intended way out of a crash */}
-            <a href="/companies" className={buttonVariants({ variant: "outline" })}>
+            <a href="/companies" className={buttonVariants({ variant: "outline", className: "h-11 sm:h-9" })}>
               Back to your companies
             </a>
           </div>
-        </CardContent>
-      </Card>
-    </section>
+        </div>
+      </section>
+    </PageContainer>
   );
 }

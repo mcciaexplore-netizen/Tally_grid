@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useActionState, useId, type ReactNode } from "react";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { Field, FormMessages } from "../../_components/form-ui";
+import { Field } from "../../_components/form-ui";
 import {
   applyStarterChartAction,
   createGroupAction,
@@ -22,6 +23,9 @@ import { descendantIds, groupChoices, INITIAL_CHART_FORM, type ChartFormState, t
 
 type ChartAction = (companyId: string, previous: ChartFormState, formData: FormData) => Promise<ChartFormState>;
 
+/** 44px controls on a phone, 36px from the tablet width up. */
+const CONTROL = "h-11 sm:h-9";
+
 /**
  * Binds an action to the company. With `announce`, a success is also shown at the top of the page: used by the forms
  * that disappear when they succeed (the chart stops being empty), which would otherwise take their message with them.
@@ -34,6 +38,24 @@ function useBound(action: ChartAction, companyId: string, announce: boolean) {
     if (next.message) flash(next.message);
     return next;
   };
+}
+
+/** A form's refusal (role="alert") or confirmation (role="status"), compact. */
+function FormResult({ state }: { state: ChartFormState }) {
+  return (
+    <>
+      {state.error ? (
+        <Alert variant="error" role="alert" className="px-3 py-2 text-[13px]">
+          {state.error}
+        </Alert>
+      ) : null}
+      {state.message ? (
+        <Alert variant="success" role="status" className="px-3 py-2 text-[13px]">
+          {state.message}
+        </Alert>
+      ) : null}
+    </>
+  );
 }
 
 const optionLabel = (g: GroupOption) => (g.isActive ? g.label : `${g.label} (inactive)`);
@@ -54,7 +76,7 @@ function GroupSelect({
   hintId: string;
 }) {
   return (
-    <Select id={id} name={name} defaultValue={defaultValue} aria-describedby={hintId}>
+    <Select id={id} name={name} defaultValue={defaultValue} aria-describedby={hintId} className={CONTROL}>
       <option value="">{placeholder}</option>
       {choices.map((g) => (
         <option key={g.id} value={g.id}>
@@ -78,18 +100,75 @@ function FormButtons({
 }) {
   return (
     <>
-      <FormMessages state={state} />
+      <FormResult state={state} />
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className={CONTROL}>
           {pending ? "Saving…" : label}
         </Button>
         {onClose ? (
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose} className={CONTROL}>
             {state.message ? "Close" : "Cancel"}
           </Button>
         ) : null}
       </div>
     </>
+  );
+}
+
+/** The fields shared by the new-ledger and edit-ledger forms. */
+function LedgerFields({
+  uid,
+  group,
+  name,
+  code,
+  description,
+}: {
+  uid: string;
+  group: ReactNode;
+  name: string;
+  code: string;
+  description: string;
+}) {
+  return (
+    <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.7fr)_minmax(0,1.2fr)]">
+      {group}
+      <Field id={`${uid}-name`} label="Ledger name">
+        <Input
+          id={`${uid}-name`}
+          name="name"
+          required
+          maxLength={100}
+          autoComplete="off"
+          defaultValue={name}
+          className={CONTROL}
+        />
+      </Field>
+      <Field
+        id={`${uid}-code`}
+        label="Code (optional)"
+        hint="For example 1001 or BANK-01: up to 20 letters, digits, dots, dashes or slashes."
+      >
+        <Input
+          id={`${uid}-code`}
+          name="code"
+          maxLength={20}
+          autoComplete="off"
+          defaultValue={code}
+          aria-describedby={`${uid}-code-hint`}
+          className={CONTROL}
+        />
+      </Field>
+      <Field id={`${uid}-description`} label="Description (optional)">
+        <Input
+          id={`${uid}-description`}
+          name="description"
+          maxLength={200}
+          autoComplete="off"
+          defaultValue={description}
+          className={CONTROL}
+        />
+      </Field>
+    </div>
   );
 }
 
@@ -114,44 +193,48 @@ export function NewGroupForm({
   const parent = parentId ? groups.find((g) => g.id === parentId) : undefined;
   const parentClass = natures.find((n) => n.value === parent?.nature)?.label;
   return (
-    <form action={formAction} className="space-y-4" noValidate>
+    <form action={formAction} className="space-y-3" noValidate>
       {parentId ? <input type="hidden" name="parentId" value={parentId} /> : null}
-      <Field id={`${uid}-name`} label="Group name">
-        <Input
-          id={`${uid}-name`}
-          name="name"
-          required
-          maxLength={100}
-          autoComplete="off"
-          defaultValue={state.values?.name ?? ""}
-        />
-      </Field>
-      {parentId ? (
-        <p className="text-muted-foreground text-sm">
-          Class: <span className="text-foreground font-medium">{parentClass ?? "same as the group above"}</span>. A
-          sub-group always has the same class as the group it is in.
-        </p>
-      ) : (
-        <Field
-          id={`${uid}-nature`}
-          label="Class"
-          hint="Assets: what you own or are owed. Liabilities: what you owe. Income: what you earn. Expenses: what you spend."
-        >
-          <Select
-            id={`${uid}-nature`}
-            name="nature"
-            defaultValue={state.values?.nature ?? ""}
-            aria-describedby={`${uid}-nature-hint`}
-          >
-            <option value="">Choose a class…</option>
-            {natures.map((n) => (
-              <option key={n.value} value={n.value}>
-                {n.label}
-              </option>
-            ))}
-          </Select>
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <Field id={`${uid}-name`} label="Group name">
+          <Input
+            id={`${uid}-name`}
+            name="name"
+            required
+            maxLength={100}
+            autoComplete="off"
+            defaultValue={state.values?.name ?? ""}
+            className={CONTROL}
+          />
         </Field>
-      )}
+        {parentId ? (
+          <p className="text-muted-foreground text-[13px] sm:pt-6">
+            Class: <span className="text-foreground font-medium">{parentClass ?? "same as the group above"}</span>. A
+            sub-group always has the same class as the group it is in.
+          </p>
+        ) : (
+          <Field
+            id={`${uid}-nature`}
+            label="Class"
+            hint="Assets: what you own or are owed. Liabilities: what you owe. Income: what you earn. Expenses: what you spend."
+          >
+            <Select
+              id={`${uid}-nature`}
+              name="nature"
+              defaultValue={state.values?.nature ?? ""}
+              aria-describedby={`${uid}-nature-hint`}
+              className={CONTROL}
+            >
+              <option value="">Choose a class…</option>
+              {natures.map((n) => (
+                <option key={n.value} value={n.value}>
+                  {n.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+      </div>
       <FormButtons pending={pending} state={state} label="Create group" onClose={onClose} />
     </form>
   );
@@ -176,32 +259,35 @@ export function EditGroupForm({
   const choices = groupChoices(groups, { nature: group.nature, exclude, keep: group.parentId });
   const className = natures.find((n) => n.value === group.nature)?.label ?? "";
   return (
-    <form action={formAction} className="space-y-4" noValidate>
+    <form action={formAction} className="space-y-3" noValidate>
       <input type="hidden" name="id" value={group.id} />
-      <Field id={`${uid}-name`} label="Group name">
-        <Input
-          id={`${uid}-name`}
-          name="name"
-          required
-          maxLength={100}
-          autoComplete="off"
-          defaultValue={state.values?.name ?? group.name}
-        />
-      </Field>
-      <Field
-        id={`${uid}-parent`}
-        label="Move to"
-        hint={`Leave it where it is, or choose another ${className} group to move it under. Its class (${className}) cannot be changed.`}
-      >
-        <GroupSelect
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <Field id={`${uid}-name`} label="Group name">
+          <Input
+            id={`${uid}-name`}
+            name="name"
+            required
+            maxLength={100}
+            autoComplete="off"
+            defaultValue={state.values?.name ?? group.name}
+            className={CONTROL}
+          />
+        </Field>
+        <Field
           id={`${uid}-parent`}
-          name="parentId"
-          defaultValue={state.values?.parentId ?? group.parentId ?? ""}
-          choices={choices}
-          placeholder="No parent group (top level)"
-          hintId={`${uid}-parent-hint`}
-        />
-      </Field>
+          label="Move to"
+          hint={`Leave it where it is, or choose another ${className} group to move it under. Its class (${className}) cannot be changed.`}
+        >
+          <GroupSelect
+            id={`${uid}-parent`}
+            name="parentId"
+            defaultValue={state.values?.parentId ?? group.parentId ?? ""}
+            choices={choices}
+            placeholder="No parent group (top level)"
+            hintId={`${uid}-parent-hint`}
+          />
+        </Field>
+      </div>
       <FormButtons pending={pending} state={state} label="Save changes" onClose={onClose} />
     </form>
   );
@@ -221,58 +307,31 @@ export function NewLedgerForm({
   const uid = useId();
   const [state, formAction, pending] = useActionState(createLedgerAction.bind(null, companyId), INITIAL_CHART_FORM);
   return (
-    <form action={formAction} className="space-y-4" noValidate>
-      <Field id={`${uid}-group`} label="Group" hint="Where does this belong? Only active groups are listed.">
-        <GroupSelect
-          id={`${uid}-group`}
-          name="groupId"
-          defaultValue={state.values?.groupId ?? defaultGroupId ?? ""}
-          choices={groupChoices(groups)}
-          placeholder="Choose a group…"
-          hintId={`${uid}-group-hint`}
-        />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id={`${uid}-name`} label="Ledger name">
-          <Input
-            id={`${uid}-name`}
-            name="name"
-            required
-            maxLength={100}
-            autoComplete="off"
-            defaultValue={state.values?.name ?? ""}
-          />
-        </Field>
-        <Field
-          id={`${uid}-code`}
-          label="Code (optional)"
-          hint="For example 1001 or BANK-01: up to 20 letters, digits, dots, dashes or slashes."
-        >
-          <Input
-            id={`${uid}-code`}
-            name="code"
-            maxLength={20}
-            autoComplete="off"
-            defaultValue={state.values?.code ?? ""}
-            aria-describedby={`${uid}-code-hint`}
-          />
-        </Field>
-      </div>
-      <Field id={`${uid}-description`} label="Description (optional)">
-        <Input
-          id={`${uid}-description`}
-          name="description"
-          maxLength={200}
-          autoComplete="off"
-          defaultValue={state.values?.description ?? ""}
-        />
-      </Field>
+    <form action={formAction} className="space-y-3" noValidate>
+      <LedgerFields
+        uid={uid}
+        name={state.values?.name ?? ""}
+        code={state.values?.code ?? ""}
+        description={state.values?.description ?? ""}
+        group={
+          <Field id={`${uid}-group`} label="Group" hint="Where does this belong? Only active groups are listed.">
+            <GroupSelect
+              id={`${uid}-group`}
+              name="groupId"
+              defaultValue={state.values?.groupId ?? defaultGroupId ?? ""}
+              choices={groupChoices(groups)}
+              placeholder="Choose a group…"
+              hintId={`${uid}-group-hint`}
+            />
+          </Field>
+        }
+      />
       <FormButtons pending={pending} state={state} label="Create ledger" onClose={onClose} />
     </form>
   );
 }
 
-export interface LedgerFields {
+export interface LedgerFieldValues {
   id: string;
   groupId: string;
   name: string;
@@ -287,7 +346,7 @@ export function EditLedgerForm({
   onClose,
 }: {
   companyId: string;
-  ledger: LedgerFields;
+  ledger: LedgerFieldValues;
   onClose: () => void;
 }) {
   const { groups } = useChart();
@@ -296,57 +355,30 @@ export function EditLedgerForm({
   const current = groups.find((g) => g.id === ledger.groupId);
   const choices = groupChoices(groups, { nature: current?.nature, keep: ledger.groupId });
   return (
-    <form action={formAction} className="space-y-4" noValidate>
+    <form action={formAction} className="space-y-3" noValidate>
       <input type="hidden" name="id" value={ledger.id} />
-      <Field
-        id={`${uid}-group`}
-        label="Group"
-        hint="Where does this belong? A ledger can only move to a group of the same class."
-      >
-        <GroupSelect
-          id={`${uid}-group`}
-          name="groupId"
-          defaultValue={state.values?.groupId ?? ledger.groupId}
-          choices={choices}
-          placeholder="Choose a group…"
-          hintId={`${uid}-group-hint`}
-        />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id={`${uid}-name`} label="Ledger name">
-          <Input
-            id={`${uid}-name`}
-            name="name"
-            required
-            maxLength={100}
-            autoComplete="off"
-            defaultValue={state.values?.name ?? ledger.name}
-          />
-        </Field>
-        <Field
-          id={`${uid}-code`}
-          label="Code (optional)"
-          hint="For example 1001 or BANK-01: up to 20 letters, digits, dots, dashes or slashes."
-        >
-          <Input
-            id={`${uid}-code`}
-            name="code"
-            maxLength={20}
-            autoComplete="off"
-            defaultValue={state.values?.code ?? ledger.code ?? ""}
-            aria-describedby={`${uid}-code-hint`}
-          />
-        </Field>
-      </div>
-      <Field id={`${uid}-description`} label="Description (optional)">
-        <Input
-          id={`${uid}-description`}
-          name="description"
-          maxLength={200}
-          autoComplete="off"
-          defaultValue={state.values?.description ?? ledger.description ?? ""}
-        />
-      </Field>
+      <LedgerFields
+        uid={uid}
+        name={state.values?.name ?? ledger.name}
+        code={state.values?.code ?? ledger.code ?? ""}
+        description={state.values?.description ?? ledger.description ?? ""}
+        group={
+          <Field
+            id={`${uid}-group`}
+            label="Group"
+            hint="Where does this belong? A ledger can only move to a group of the same class."
+          >
+            <GroupSelect
+              id={`${uid}-group`}
+              name="groupId"
+              defaultValue={state.values?.groupId ?? ledger.groupId}
+              choices={choices}
+              placeholder="Choose a group…"
+              hintId={`${uid}-group-hint`}
+            />
+          </Field>
+        }
+      />
       <FormButtons pending={pending} state={state} label="Save changes" onClose={onClose} />
     </form>
   );
@@ -361,8 +393,8 @@ export function StarterChartForm({ companyId, noteId }: { companyId: string; not
   );
   return (
     <form action={formAction} className="space-y-3">
-      <FormMessages state={state} />
-      <Button type="submit" disabled={pending} aria-describedby={noteId}>
+      <FormResult state={state} />
+      <Button type="submit" disabled={pending} aria-describedby={noteId} className={CONTROL}>
         {pending ? "Loading…" : "Load the starter chart"}
       </Button>
     </form>

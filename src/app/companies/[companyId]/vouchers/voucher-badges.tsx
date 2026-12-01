@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { VOUCHER_STATUS_LABELS, type VoucherRef, type VoucherStatus } from "@/modules/vouchers";
 
 const STATUS_VARIANT = { draft: "warning", posted: "success", discarded: "neutral" } as const;
@@ -9,14 +10,17 @@ export function VoucherBadges({
   reversedBy,
   reverses,
   replaces,
+  className,
 }: {
   status: VoucherStatus;
   reversedBy: VoucherRef | null;
   reverses: VoucherRef | null;
   replaces: VoucherRef | null;
+  /** Layout hook: a table row keeps the badges on one line (`flex-nowrap`); elsewhere they wrap. */
+  className?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className={cn("flex flex-wrap items-center gap-1", className)}>
       <Badge variant={STATUS_VARIANT[status]}>{VOUCHER_STATUS_LABELS[status]}</Badge>
       {reversedBy ? <Badge variant="warning">Reversed</Badge> : null}
       {reverses ? <Badge variant="info">Reversal of {reverses.number ?? "a voucher"}</Badge> : null}

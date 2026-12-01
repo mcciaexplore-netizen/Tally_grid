@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Icon } from "@/components/icons";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { PageContainer } from "@/components/ui/page-container";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import { AcceptInvitation } from "./accept-invitation";
 
@@ -13,25 +15,14 @@ export const metadata: Metadata = { title: "Accept invitation" };
 export default async function AcceptInvitationPage() {
   const user = await getVerifiedUser();
   return (
-    <div className="mx-auto w-full max-w-md pt-2 sm:pt-8">
-      <Card>
+    <PageContainer narrow className="max-w-md sm:py-12">
+      <Card className="rounded-lg">
         <CardHeader className="flex flex-col items-center gap-3 text-center">
           <span
             aria-hidden="true"
-            className="bg-accent text-accent-foreground grid size-12 place-items-center rounded-full"
+            className="bg-accent text-accent-foreground grid size-11 place-items-center rounded-lg"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="size-6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="5" width="18" height="14" rx="2" />
-              <path d="m3 7 9 6 9-6" />
-            </svg>
+            <Icon name="mail" className="size-5" />
           </span>
           <h1 className="text-xl font-semibold tracking-tight">Accept an invitation</h1>
           <CardDescription className="max-w-sm">
@@ -42,6 +33,6 @@ export default async function AcceptInvitationPage() {
           <AcceptInvitation signedInAs={user?.email ?? null} />
         </CardContent>
       </Card>
-    </div>
+    </PageContainer>
   );
 }

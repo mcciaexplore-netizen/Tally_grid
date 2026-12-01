@@ -157,6 +157,60 @@ export function computeTotals(lines: readonly Pick<LineState, "debit" | "credit"
   };
 }
 
+/** The amount that would balance the voucher if it were typed on one line, and the side it belongs on. */
+export interface BalanceFill {
+  side: "debit" | "credit";
+  /** Canonical decimal string ("100.00"). */
+  amount: string;
+}
+
+/**
+ * The "Balance" helper: what the OTHER lines say, taken exactly. If their debits exceed their credits by D, this line
+ * would need a credit of D (and the other way round). Pure arithmetic of what was typed (the `Money` type, never a
+ * JavaScript number); it only ever fills a cell, it never saves or posts anything. `null` when there is nothing sensible
+ * to fill: another line has an amount that cannot be read, the other lines already balance (or are empty), or this
+ * line already holds exactly that amount.
+ */
+export function balanceFill(lines: readonly LineState[], key: string): BalanceFill | null {
+  const others = computeTotals(lines.filter((l) => l.key !== key));
+  if (others.invalidRows.length > 0 || others.higher === "none") return null;
+  const side = others.higher === "debit" ? "credit" : "debit";
+  const amount = others.difference.toString();
+  const own = lines.find((l) => l.key === key);
+  if (own) {
+    const mine = parseAmountInput(side === "debit" ? own.debit : own.credit);
+    const opposite = parseAmountInput(side === "debit" ? own.credit : own.debit);
+    if (mine.kind === "ok" && mine.text === amount && opposite.kind === "empty") return null;
+  }
+  return { side, amount };
+}
+
+/** What is wrong with one row, in the words the grid shows next to it. */
+export interface RowIssue {
+  field: "ledger" | "debit" | "credit" | "amount";
+  message: string;
+}
+
+/**
+ * Problems of one row. An unreadable amount is always reported (it can never be saved); with `strict` (after a failed
+ * save) what is merely missing is reported too: a ledger that was not chosen, or no amount.
+ */
+export function rowIssues(line: LineState, strict: boolean): RowIssue[] {
+  if (isBlankLine(line)) return [];
+  const issues: RowIssue[] = [];
+  const debit = parseAmountInput(line.debit);
+  const credit = parseAmountInput(line.credit);
+  if (strict && line.ledgerId === "") issues.push({ field: "ledger", message: "Choose a ledger from the list." });
+  if (debit.kind === "invalid") issues.push({ field: "debit", message: amountProblem(debit.reason) });
+  else if (credit.kind === "invalid") issues.push({ field: "credit", message: amountProblem(credit.reason) });
+  else if (debit.kind === "ok" && credit.kind === "ok") {
+    issues.push({ field: "amount", message: "Enter either a debit or a credit, not both." });
+  } else if (strict && debit.kind === "empty" && credit.kind === "empty") {
+    issues.push({ field: "amount", message: "Enter a debit or a credit amount." });
+  }
+  return issues;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // What is sent to the server
 // ---------------------------------------------------------------------------------------------------------------

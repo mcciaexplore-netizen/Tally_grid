@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { KgToken } from "@/lib/kg-errors";
 import { Money } from "@/lib/money";
-import { VOUCHER_TYPES } from "./model";
+import { VOUCHER_STATUSES, VOUCHER_TYPES } from "./model";
 
 /**
  * Input validation for vouchers. It mirrors the database guards (which stay the authority) so a person gets the right
@@ -94,6 +94,88 @@ export const numberFormatSchema = z.object({
     .regex(/^[A-Za-z0-9/_-]{0,10}$/),
   minDigits: digits,
 });
+
+/* ---------------------------------------------------------------------------------------------------------------
+   The voucher LIST query (search parameters in the address bar). Everything here is untrusted text, so every field is
+   TOLERANT: a value that is not valid is ignored and replaced by its default, never an error page. Nothing in it is a
+   company, user or role id.
+   --------------------------------------------------------------------------------------------------------------- */
+
+export const VOUCHER_SORTS = ["date", "number", "amount"] as const;
+export type VoucherSort = (typeof VOUCHER_SORTS)[number];
+export const VOUCHER_SORT_DIRECTIONS = ["asc", "desc"] as const;
+export type VoucherSortDirection = (typeof VOUCHER_SORT_DIRECTIONS)[number];
+export const DEFAULT_VOUCHER_SORT: VoucherSort = "date";
+export const DEFAULT_VOUCHER_SORT_DIRECTION: VoucherSortDirection = "desc";
+
+/** Rows per page a person may ask for (`?size=`); anything else is the default. */
+export const VOUCHER_PAGE_SIZES = [10, 25, 50, 100] as const;
+export const DEFAULT_VOUCHER_PAGE_SIZE = 50;
+export const MAX_VOUCHER_SEARCH_LENGTH = 100;
+
+/** A search parameter may be repeated (`?q=a&q=b`): the first one counts. */
+const firstOf = (value: unknown): unknown => (Array.isArray(value) ? value[0] : value);
+
+const choice = <const T extends readonly [string, ...string[]]>(values: T) =>
+  z.preprocess(firstOf, z.enum(values).nullable()).catch(null);
+
+const searchText = z
+  .preprocess((value) => {
+    const first = firstOf(value);
+    return typeof first === "string" ? first.trim().replace(/\s+/g, " ").slice(0, MAX_VOUCHER_SEARCH_LENGTH) : first;
+  }, z.string().min(1).regex(NO_CONTROL).nullable())
+  .catch(null);
+
+const optionalIsoDate = z.preprocess(firstOf, isoDate.nullable()).catch(null);
+
+/** A whole number from a search parameter ("3"); anything else is `fallback`. */
+const wholeParam = (fallback: number, max: number) =>
+  z
+    .preprocess((value) => {
+      const first = firstOf(value);
+      return typeof first === "string" && /^\d{1,9}$/.test(first) ? Number.parseInt(first, 10) : first;
+    }, z.number().int().min(1).max(max))
+    .catch(fallback);
+
+const pageSize = z
+  .preprocess(
+    (value) => {
+      const first = firstOf(value);
+      return typeof first === "string" && /^\d{1,3}$/.test(first) ? Number.parseInt(first, 10) : first;
+    },
+    z.number().refine((n) => (VOUCHER_PAGE_SIZES as readonly number[]).includes(n)),
+  )
+  .catch(DEFAULT_VOUCHER_PAGE_SIZE);
+
+export const voucherListQuerySchema = z.object({
+  status: choice(VOUCHER_STATUSES),
+  type: choice(VOUCHER_TYPES),
+  /** Case-insensitive text found in the narration or the number. */
+  q: searchText,
+  /** Voucher date range, both ends inclusive. */
+  from: optionalIsoDate,
+  to: optionalIsoDate,
+  sort: z.preprocess(firstOf, z.enum(VOUCHER_SORTS)).catch(DEFAULT_VOUCHER_SORT),
+  dir: z.preprocess(firstOf, z.enum(VOUCHER_SORT_DIRECTIONS)).catch(DEFAULT_VOUCHER_SORT_DIRECTION),
+  page: wholeParam(1, 1_000_000),
+  size: pageSize,
+});
+export type VoucherListQuery = z.output<typeof voucherListQuerySchema>;
+
+/** Reads the search parameters of the voucher list. Never throws: bad values fall back to their defaults. */
+export function parseVoucherListQuery(raw: Record<string, unknown> = {}): VoucherListQuery {
+  return voucherListQuerySchema.parse(raw);
+}
+
+/** Escapes `!`, `%` and `_` (with `!` as the escape character) so typed text is matched literally by ILIKE. */
+export function escapeLike(text: string): string {
+  return text.replace(/[!%_]/g, (character) => `!${character}`);
+}
+
+/** "%text%" for `ILIKE ... ESCAPE '!'`; `null` when there is nothing to search for. */
+export function likePattern(text: string | null | undefined): string | null {
+  return text ? `%${escapeLike(text)}%` : null;
+}
 
 const FIELD_TOKENS: Readonly<Record<string, KgToken>> = {
   id: "kg_not_found",

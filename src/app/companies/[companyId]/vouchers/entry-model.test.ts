@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  balanceFill,
   computeTotals,
   emptyLine,
   exampleNumber,
@@ -7,6 +8,7 @@ import {
   padRows,
   parseAmountInput,
   prepareLines,
+  rowIssues,
   searchLedgers,
   yearHint,
   type LedgerChoice,
@@ -122,6 +124,78 @@ describe("computeTotals", () => {
   it("is not fooled by a single line or by zero", () => {
     expect(computeTotals([line({ debit: "5" }), line({ credit: "0" })]).balanced).toBe(false);
     expect(computeTotals([line({ debit: "5" })]).balanced).toBe(false);
+  });
+});
+
+describe("balanceFill (the Balance helper)", () => {
+  const at = (key: string, over: Partial<LineState> = {}) => line({ key, ...over });
+
+  it("fills the opposite side with exactly what the other lines are short of", () => {
+    const rows = [at("a", { ledgerId: A, debit: "100" }), at("b")];
+    expect(balanceFill(rows, "b")).toEqual({ side: "credit", amount: "100.00" });
+    const credits = [at("a", { ledgerId: A, credit: "250.75" }), at("b")];
+    expect(balanceFill(credits, "b")).toEqual({ side: "debit", amount: "250.75" });
+  });
+
+  it("works out the amount without the line itself, so a wrong amount on that line is corrected, not added to", () => {
+    const rows = [at("a", { ledgerId: A, debit: "100" }), at("b", { ledgerId: B, credit: "90" })];
+    expect(balanceFill(rows, "b")).toEqual({ side: "credit", amount: "100.00" });
+    expect(balanceFill(rows, "a")).toEqual({ side: "debit", amount: "90.00" });
+  });
+
+  it("is exact for amounts a floating point number cannot hold (0.1 + 0.2)", () => {
+    const rows = [at("a", { debit: "0.1" }), at("b", { debit: "0.2" }), at("c")];
+    expect(balanceFill(rows, "c")).toEqual({ side: "credit", amount: "0.30" });
+    const big = [at("a", { debit: "9007199254740993.01" }), at("b")];
+    expect(balanceFill(big, "b")).toEqual({ side: "credit", amount: "9007199254740993.01" });
+  });
+
+  it("offers nothing when there is nothing to balance", () => {
+    expect(balanceFill([at("a"), at("b")], "b")).toBeNull();
+    const balanced = [at("a", { debit: "100" }), at("b", { credit: "100" })];
+    expect(balanceFill(balanced, "a")).toBeNull();
+    expect(balanceFill(balanced, "b")).toBeNull();
+    // the other lines cancel out each other: any amount here would unbalance it
+    const cancelling = [at("a", { debit: "5" }), at("b", { credit: "5" }), at("c")];
+    expect(balanceFill(cancelling, "c")).toBeNull();
+  });
+
+  it("refuses to guess when another line has an amount that cannot be read", () => {
+    const rows = [at("a", { debit: "100" }), at("b", { credit: "abc" }), at("c")];
+    expect(balanceFill(rows, "c")).toBeNull();
+    const both = [at("a", { debit: "100", credit: "100" }), at("b", { credit: "5" }), at("c")];
+    expect(balanceFill(both, "c")).toBeNull();
+  });
+
+  it("does not change anything by itself: it only reports what would be filled", () => {
+    const rows = [at("a", { debit: "100" }), at("b")];
+    const before = JSON.stringify(rows);
+    balanceFill(rows, "b");
+    expect(JSON.stringify(rows)).toBe(before);
+  });
+});
+
+describe("rowIssues", () => {
+  it("reports nothing for a blank row and for a complete one", () => {
+    expect(rowIssues(line(), true)).toEqual([]);
+    expect(rowIssues(line({ ledgerId: A, debit: "10" }), true)).toEqual([]);
+  });
+
+  it("always reports an amount that can never be saved", () => {
+    expect(rowIssues(line({ ledgerId: A, debit: "1.005" }), false)).toEqual([
+      { field: "debit", message: expect.stringContaining("two decimals") },
+    ]);
+    expect(rowIssues(line({ ledgerId: A, credit: "abc" }), false)).toMatchObject([{ field: "credit" }]);
+    expect(rowIssues(line({ ledgerId: A, debit: "5", credit: "5" }), false)).toMatchObject([{ field: "amount" }]);
+  });
+
+  it("reports what is merely missing only after a failed save", () => {
+    const half = line({ debit: "10" });
+    expect(rowIssues(half, false)).toEqual([]);
+    expect(rowIssues(half, true)).toEqual([{ field: "ledger", message: "Choose a ledger from the list." }]);
+    const noAmount = line({ ledgerId: A });
+    expect(rowIssues(noAmount, false)).toEqual([]);
+    expect(rowIssues(noAmount, true)).toEqual([{ field: "amount", message: "Enter a debit or a credit amount." }]);
   });
 });
 

@@ -1,6 +1,6 @@
 # Items that need Chartered Accountant (or legal) review
 
-> Status: **register created 2026-11-29 (Phase 1A).** Nothing below is approved by a CA. Every number or default listed under "what the system does today" is **provisional**, is labelled provisional in the product, and is not a statutory claim. Rule (D-042): no statutory accounting default, tax treatment, GST rule or compliance claim is invented; anything provisional stays configurable and is listed here.
+> Status: **register created 2026-11-29 (Phase 1A); updated 2026-12-01.** **No Chartered Accountant has reviewed any item below.** On 2026-12-01 the owner accepted the provisional behaviours as BUILT as the working policy for development and demonstration (**owner-accepted, interim: D-055**); that is not a CA approval and the product never says it is. Every number or default listed under "what the system does today" is **provisional**, is labelled provisional in the product, and is not a statutory claim. Rule (D-042): no statutory accounting default, tax treatment, GST rule or compliance claim is invented; anything provisional stays configurable and is listed here. Status vocabulary: **implemented provisional** (built, labelled), **owner-accepted interim** (owner accepts it for now), **CA-approved** (none yet), **legal review** (CA-10), **unresolved** (needs a rule: CA-08, CA-12, CA-01 and others).
 
 | ID | Topic | What the system does today (provisional) | Decision / input needed | Blocks |
 |----|-------|-------------------------------------------|--------------------------|--------|

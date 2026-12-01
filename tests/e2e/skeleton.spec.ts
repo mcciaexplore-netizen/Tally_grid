@@ -126,7 +126,8 @@ test.describe("alice (Owner of Sharma Traders)", () => {
     await signInAndWait(page, "alice");
     await page.getByRole("link", { name: /Sharma Traders/ }).click();
     await expect(page).toHaveURL(new RegExp(`/companies/${company("sharma").id}$`));
-    await expect(page.getByRole("heading", { name: "Sharma Traders", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sharma Traders", level: 1 })).toBeVisible(); // the dashboard
+    await page.goto(`/companies/${company("sharma").id}/settings`); // profile and member list live on Settings
 
     const profile = page.getByRole("region", { name: "Company profile" });
     await expect(profile).toContainText("INR");
@@ -211,11 +212,11 @@ test.describe("bob (Owner of Patel, Accountant at Sharma)", () => {
 
   test("each company's member list shows only that company's people", async ({ page }) => {
     await signInAndWait(page, "bob");
-    await page.goto(`/companies/${company("patel").id}`);
+    await page.goto(`/companies/${company("patel").id}/settings`);
     const patelRows = page.getByRole("region", { name: "Members" }).getByRole("row");
     await expect(patelRows).toHaveCount(3); // header + bob + carol
     await expect(page.getByText(user("alice").email)).toHaveCount(0); // alice is not in Patel
-    await page.goto(`/companies/${company("sharma").id}`);
+    await page.goto(`/companies/${company("sharma").id}/settings`);
     await expect(page.getByRole("region", { name: "Members" }).getByRole("row")).toHaveCount(4);
   });
 });

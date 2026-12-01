@@ -15,17 +15,24 @@ export function LoginForm({ next }: { next: string }) {
     <form action={formAction} className="space-y-4" noValidate>
       <input type="hidden" name="next" value={next} />
       <Field id="email" label="E-mail address">
-        <Input id="email" name="email" type="email" autoComplete="username" required />
+        <Input id="email" name="email" type="email" autoComplete="username" required className="h-11 sm:h-10" />
       </Field>
       <Field id="password" label="Password">
-        <Input id="password" name="password" type="password" autoComplete="current-password" required />
+        <Input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          className="h-11 sm:h-10"
+        />
       </Field>
       {state.error ? (
         <Alert variant="error" role="alert">
           {state.error}
         </Alert>
       ) : null}
-      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="h-11 w-full sm:h-10" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
     </form>

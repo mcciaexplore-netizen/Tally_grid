@@ -1,14 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Table, TableWrap, TBody, Td, Th, THead } from "@/components/ui/table";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import {
   formatAmount,
-  formatBalance,
   getReportFormData,
   getTrialBalance,
   readableDate,
@@ -16,11 +12,14 @@ import {
   type Period,
 } from "@/modules/reports";
 import { ReportFrame } from "../_components/report-frame";
-import { indentClass, LINK_CLASS, reportHref, textParam, type SearchParams } from "../_lib/links";
+import { AgreeChip, SummaryStrip } from "../_components/summary-strip";
+import { TrialBalanceTable, type TbRowView } from "../_components/trial-balance-table";
+import { getCompanyName } from "../_lib/company-name";
+import { reportHref, textParam, type SearchParams } from "../_lib/links";
+import { balanceView } from "../_lib/view";
 
 export const metadata: Metadata = { title: "Trial Balance" };
 
-const AMOUNT = "text-right tabular-nums whitespace-nowrap";
 const NATURE_NAMES: Readonly<Record<string, string>> = {
   asset: "Assets",
   liability: "Liabilities",
@@ -42,7 +41,7 @@ export default async function TrialBalancePage({
   const user = await getVerifiedUser();
   if (!user) redirect("/login");
   const { companyId } = await params;
-  const form = await getReportFormData(user, companyId);
+  const [form, companyName] = await Promise.all([getReportFormData(user, companyId), getCompanyName(user, companyId)]);
   if (!form) notFound();
 
   const sp = await searchParams;
@@ -52,12 +51,36 @@ export default async function TrialBalancePage({
   const tb = period ? await getTrialBalance(user, companyId, period) : null;
   if (period && !tb) notFound();
 
+  // Plain, already formatted data for the client table: names, drill-down links and Indian-grouped amounts.
+  const rows: TbRowView[] =
+    tb && period
+      ? tb.rows.map((row) => ({
+          kind: row.kind,
+          id: row.id,
+          depth: row.depth,
+          name: row.name,
+          code: row.code,
+          nature: row.nature ? (NATURE_NAMES[row.nature] ?? row.nature) : null,
+          isActive: row.isActive,
+          href:
+            row.kind === "ledger"
+              ? reportHref(companyId, "/ledger", { ledgerId: row.id, from: period.from, to: period.to })
+              : null,
+          opening: balanceView(row.opening),
+          debit: formatAmount(row.debit),
+          credit: formatAmount(row.credit),
+          closing: balanceView(row.closing),
+        }))
+      : [];
+
   return (
     <ReportFrame
       companyId={companyId}
+      companyName={companyName}
       form={form}
       title="Trial Balance"
       description="Every ledger with activity in the period, grouped, with debit and credit totals and the closing balance."
+      path="/trial-balance"
       from={period?.from ?? textParam(sp, "from")}
       to={period?.to ?? textParam(sp, "to")}
       periodError={requested.kind === "invalid" ? requested.message : null}
@@ -73,114 +96,35 @@ export default async function TrialBalancePage({
       ) : (
         <section aria-labelledby="tb-heading" className="space-y-4">
           <div className="space-y-1">
-            <h2 id="tb-heading" className="text-base font-semibold">
+            <h2 id="tb-heading" className="text-[15px] font-semibold">
               {readableDate(period.from)} to {readableDate(period.to)}
             </h2>
-            <p className="text-muted-foreground text-sm">
-              {tb.ledgerCount} {tb.ledgerCount === 1 ? "ledger" : "ledgers"} with activity or a balance from earlier
-              postings. Opening is the net of posted vouchers before {readableDate(period.from)}, not an entered opening
-              balance. Dr is a debit balance and Cr is a credit balance.
+            <p className="text-muted-foreground max-w-4xl text-[13px] leading-5">
+              Ledgers with activity or a balance from earlier postings. Opening is the net of posted vouchers before{" "}
+              {readableDate(period.from)}, not an entered opening balance. Dr is a debit balance and Cr is a credit
+              balance.
             </p>
           </div>
 
-          {tb.rows.length === 0 ? (
-            <EmptyState title="No posted vouchers in this period.">
-              Drafts do not appear in reports until they are posted.
-            </EmptyState>
-          ) : (
-            <TableWrap>
-              <Table>
-                <caption className="sr-only">
-                  Trial Balance from {readableDate(period.from)} to {readableDate(period.to)}
-                </caption>
-                <THead>
-                  <tr>
-                    <Th>Group and ledger</Th>
-                    <Th className="text-right">Opening</Th>
-                    <Th className="text-right">Debit</Th>
-                    <Th className="text-right">Credit</Th>
-                    <Th className="text-right">Closing balance</Th>
-                  </tr>
-                </THead>
-                <TBody>
-                  {tb.rows.map((row) =>
-                    row.kind === "group" ? (
-                      <tr key={`g-${row.id}`} className="bg-muted/40 font-semibold">
-                        <Th scope="row" className="py-2.5 text-sm font-semibold whitespace-normal">
-                          <span className={`${indentClass(row.depth)} block`}>
-                            <span className="sr-only">Group: </span>
-                            {row.name}
-                            {row.nature ? (
-                              <span className="text-muted-foreground ml-2 text-xs font-normal">
-                                {NATURE_NAMES[row.nature] ?? row.nature}
-                              </span>
-                            ) : null}
-                          </span>
-                        </Th>
-                        <Td className={AMOUNT}>{formatBalance(row.opening)}</Td>
-                        <Td className={AMOUNT}>{formatAmount(row.debit)}</Td>
-                        <Td className={AMOUNT}>{formatAmount(row.credit)}</Td>
-                        <Td className={AMOUNT}>{formatBalance(row.closing)}</Td>
-                      </tr>
-                    ) : (
-                      <tr key={`l-${row.id}`}>
-                        <Th scope="row" className="py-2.5 font-normal whitespace-normal">
-                          <span className={`${indentClass(row.depth)} block`}>
-                            <span className="sr-only">Ledger: </span>
-                            <Link
-                              href={reportHref(companyId, "/ledger", {
-                                ledgerId: row.id,
-                                from: period.from,
-                                to: period.to,
-                              })}
-                              className={LINK_CLASS}
-                            >
-                              {row.name}
-                            </Link>
-                            {row.isActive ? null : (
-                              <Badge variant="neutral" className="ml-2">
-                                Inactive
-                              </Badge>
-                            )}
-                          </span>
-                        </Th>
-                        <Td className={AMOUNT}>{formatBalance(row.opening)}</Td>
-                        <Td className={AMOUNT}>{formatAmount(row.debit)}</Td>
-                        <Td className={AMOUNT}>{formatAmount(row.credit)}</Td>
-                        <Td className={AMOUNT}>{formatBalance(row.closing)}</Td>
-                      </tr>
-                    ),
-                  )}
-                </TBody>
-                <tfoot className="bg-muted/60 border-t font-semibold">
-                  <tr>
-                    <Th scope="row" className="text-foreground py-3 text-sm">
-                      Total
-                    </Th>
-                    <Td />
-                    <Td className={AMOUNT}>{formatAmount(tb.totals.debit)}</Td>
-                    <Td className={AMOUNT}>{formatAmount(tb.totals.credit)}</Td>
-                    <Td />
-                  </tr>
-                </tfoot>
-              </Table>
-            </TableWrap>
-          )}
+          <SummaryStrip
+            label="Trial Balance summary"
+            items={[
+              { label: "Debit total", value: formatAmount(tb.totals.debit) },
+              { label: "Credit total", value: formatAmount(tb.totals.credit) },
+              {
+                label: "Ledgers",
+                value: tb.ledgerCount,
+                hint: "with activity or an earlier balance",
+              },
+              {
+                label: "Check",
+                value: <AgreeChip agree={tb.agree} />,
+                hint: tb.agree ? "Debit and credit sides match" : "Debit and credit sides differ",
+              },
+            ]}
+          />
 
-          {tb.agree ? (
-            <Alert variant="success" role="status" className="space-y-1">
-              <p>
-                <Badge variant="success">Totals agree</Badge>
-              </p>
-              <p>
-                Debit total {formatAmount(tb.totals.debit)} equals credit total {formatAmount(tb.totals.credit)}.
-              </p>
-              <p>
-                Closing debit balances {formatAmount(tb.totals.closingDebit)} equal closing credit balances{" "}
-                {formatAmount(tb.totals.closingCredit)}.
-              </p>
-            </Alert>
-          ) : (
+          {tb.agree ? null : (
             <Alert variant="error" role="alert" className="space-y-1">
               <p>
                 <strong>Totals do NOT agree.</strong> Every posted voucher must balance, so something is wrong with the
@@ -194,6 +138,27 @@ export default async function TrialBalancePage({
               </p>
             </Alert>
           )}
+
+          {tb.rows.length === 0 ? (
+            <EmptyState title="No posted vouchers in this period.">
+              Drafts do not appear in reports until they are posted.
+            </EmptyState>
+          ) : (
+            <TrialBalanceTable
+              rows={rows}
+              caption={`Trial Balance from ${readableDate(period.from)} to ${readableDate(period.to)}`}
+              totals={{ debit: formatAmount(tb.totals.debit), credit: formatAmount(tb.totals.credit) }}
+              ledgerCount={tb.ledgerCount}
+            />
+          )}
+
+          {tb.agree ? (
+            <p className="text-muted-foreground text-[13px]">
+              Debit total {formatAmount(tb.totals.debit)} equals credit total {formatAmount(tb.totals.credit)}. Closing
+              debit balances {formatAmount(tb.totals.closingDebit)} equal closing credit balances{" "}
+              {formatAmount(tb.totals.closingCredit)}.
+            </p>
+          ) : null}
         </section>
       )}
     </ReportFrame>

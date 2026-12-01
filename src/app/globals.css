@@ -148,9 +148,41 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* The application is data-dense: 14px body text (page titles 20px, section titles 15px; see the heading scale). */
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
   html {
     @apply font-sans antialiased;
+    /* Anchors and focused landmarks land below the 48px sticky top bar. */
+    scroll-padding-top: 4rem;
+  }
+  /* Heading scale. Utilities on an element win over these; they only give unstyled headings a sensible default. */
+  h1 {
+    @apply text-xl leading-7 font-semibold tracking-tight;
+  }
+  h2 {
+    @apply text-[15px] leading-6 font-semibold;
+  }
+  h3 {
+    @apply text-sm leading-5 font-semibold;
+  }
+  /* Digits line up in every table (amounts, quantities, dates, numbers). */
+  td,
+  th {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 22%, transparent);
+  }
+  /* Quiet, thin scrollbars on scrollable panels (tables, the sidebar, lists); the page scrollbar stays native. */
+  :where(.overflow-auto, .overflow-x-auto, .overflow-y-auto) {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 40%, transparent) transparent;
+  }
+  /* The phone menu drawer (src/components/shell/mobile-nav.tsx) locks the page scroll while it is open. */
+  body:has([data-shell-drawer][data-state="open"]) {
+    overflow: hidden;
   }
   /* Respect the OS "reduce motion" setting for every transition and animation. */
   @media (prefers-reduced-motion: reduce) {
@@ -161,5 +193,22 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+/* Printing a report: only the document. The top bar, the company sidebar and the footer carry `print:hidden` in the
+   layouts; this also drops the phone menu, the breadcrumbs and the section navigation wherever they appear. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  [data-shell-drawer],
+  nav[aria-label="Breadcrumb"],
+  nav[aria-label="Company sections"] {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+    font-size: 11pt;
   }
 }

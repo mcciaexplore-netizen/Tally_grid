@@ -16,10 +16,12 @@ import {
   type VoucherType,
 } from "./model";
 import {
+  likePattern,
   numberFormatSchema,
   reverseVoucherSchema,
   saveVoucherSchema,
   tokenForInvalid,
+  voucherListQuerySchema,
   voucherTargetSchema,
   type SaveVoucherInput,
 } from "./schemas";
@@ -48,6 +50,20 @@ export {
   type VoucherStatus,
   type VoucherType,
 } from "./model";
+export {
+  DEFAULT_VOUCHER_PAGE_SIZE,
+  DEFAULT_VOUCHER_SORT,
+  DEFAULT_VOUCHER_SORT_DIRECTION,
+  escapeLike,
+  MAX_VOUCHER_SEARCH_LENGTH,
+  parseVoucherListQuery,
+  VOUCHER_PAGE_SIZES,
+  VOUCHER_SORT_DIRECTIONS,
+  VOUCHER_SORTS,
+  type VoucherListQuery,
+  type VoucherSort,
+  type VoucherSortDirection,
+} from "./schemas";
 
 /**
  * Vouchers (Phase 1C, D-053): the list, one voucher, the data the entry form needs, and the writes. The rules (a posted
@@ -84,7 +100,18 @@ export interface VoucherSummary {
 export interface VoucherListFilters {
   status?: string | null;
   type?: string | null;
+  /** Rows per page (a whole number from 1 to 200; the default is 100). */
   limit?: number | string | null;
+  /** Case-insensitive text found in the narration or the voucher number. */
+  q?: string | null;
+  /** Voucher date range as "YYYY-MM-DD", both ends inclusive. */
+  from?: string | null;
+  to?: string | null;
+  /** "date" (default), "number" or "amount"; the direction is "asc" or "desc" (default). */
+  sort?: string | null;
+  dir?: string | null;
+  /** The page to show, from 1 (a page past the end is the last page). */
+  page?: number | string | null;
 }
 
 export interface VoucherListView {
@@ -92,23 +119,59 @@ export interface VoucherListView {
   permissions: readonly Permission[];
   /** How many active ledgers the company has; `null` when this person may not see the chart. */
   activeLedgerCount: number | null;
+  /** Rows per page. */
   limit: number;
-  /** More vouchers exist than were returned. */
+  /** More vouchers exist after this page. */
   truncated: boolean;
+  /** How many vouchers match the filters in all (every page). */
+  matchCount: number;
+  /** The page shown (from 1) and how many pages there are. */
+  page: number;
+  pageCount: number;
 }
 
 const ref = (id: string | null, number: string | null): VoucherRef | null => (id ? { id, number } : null);
 
-/** Vouchers of a company, newest first (needs `vouchers.view`); `null` = not found / not allowed (SD-12). */
+/**
+ * Vouchers of a company (needs `vouchers.view`), newest first unless sorted otherwise, one page at a time; `null` =
+ * not found / not allowed (SD-12). Every filter is validated (`voucherListQuerySchema`) and reaches the database as a
+ * bound parameter; the sort is chosen from a fixed list inside the query, so no part of the SQL is built from input.
+ * The read goes through `readInCompany`: the same membership check, permission and row-level security as before.
+ */
 export async function getVoucherList(
   user: VerifiedUser,
   companyIdHint: string,
   filters: VoucherListFilters = {},
 ): Promise<VoucherListView | null> {
-  const status = isVoucherStatus(filters.status) ? filters.status : null;
-  const type = isVoucherType(filters.type) ? filters.type : null;
+  const query = voucherListQuerySchema.parse({
+    status: filters.status,
+    type: filters.type,
+    q: filters.q,
+    from: filters.from,
+    to: filters.to,
+    sort: filters.sort,
+    dir: filters.dir,
+    page: filters.page,
+  });
+  const { status, type, from, to, sort, dir } = query;
+  const pattern = likePattern(query.q);
   const limit = clampListLimit(filters.limit);
   return readInCompany(user, companyIdHint, "vouchers.view", async ({ tx, permissions }) => {
+    const [counted] = await tx.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n
+        FROM app.vouchers v
+       WHERE v.company_id = app.current_company_id()
+         AND (${status}::text IS NULL OR v.status = ${status}::text)
+         AND (${type}::text IS NULL OR v.voucher_type = ${type}::text)
+         AND (${from}::date IS NULL OR v.voucher_date >= ${from}::date)
+         AND (${to}::date IS NULL OR v.voucher_date <= ${to}::date)
+         AND (${pattern}::text IS NULL OR v.narration ILIKE ${pattern}::text ESCAPE '!' OR v.number ILIKE ${pattern}::text ESCAPE '!')`;
+    const matchCount = counted?.n ?? 0;
+    const pageCount = Math.max(1, Math.ceil(matchCount / limit));
+    // A page past the end is the last page (a stale link after vouchers were discarded must not show an empty list).
+    const page = Math.min(query.page, pageCount);
+    const offset = (page - 1) * limit;
+
     const rows = await tx.$queryRaw<
       {
         id: string;
@@ -126,23 +189,44 @@ export async function getVoucherList(
         replaces_number: string | null;
       }[]
     >`
-      SELECT v.id::text AS id, v.voucher_type AS type, v.status, v.number, v.voucher_date::text AS date, v.narration,
-             coalesce((SELECT sum(l.debit) FROM app.voucher_lines l WHERE l.company_id = v.company_id AND l.voucher_id = v.id), 0.00)::text AS total,
+      WITH picked AS (
+        SELECT v.id, v.voucher_type, v.status, v.number, v.voucher_date, v.created_at, v.narration,
+               v.replaces_voucher_id,
+               coalesce((SELECT sum(l.debit) FROM app.voucher_lines l WHERE l.company_id = v.company_id AND l.voucher_id = v.id), 0.00) AS total,
+               nullif(substring(v.number from '[0-9]+$'), '')::numeric AS number_seq
+          FROM app.vouchers v
+         WHERE v.company_id = app.current_company_id()
+           AND (${status}::text IS NULL OR v.status = ${status}::text)
+           AND (${type}::text IS NULL OR v.voucher_type = ${type}::text)
+           AND (${from}::date IS NULL OR v.voucher_date >= ${from}::date)
+           AND (${to}::date IS NULL OR v.voucher_date <= ${to}::date)
+           AND (${pattern}::text IS NULL OR v.narration ILIKE ${pattern}::text ESCAPE '!' OR v.number ILIKE ${pattern}::text ESCAPE '!')
+      ), ranked AS (
+        SELECT p.*, row_number() OVER (ORDER BY
+                 CASE WHEN ${sort}::text = 'date' AND ${dir}::text = 'asc' THEN p.voucher_date END ASC,
+                 CASE WHEN ${sort}::text = 'date' AND ${dir}::text = 'desc' THEN p.voucher_date END DESC,
+                 CASE WHEN ${sort}::text = 'date' AND ${dir}::text = 'asc' THEN p.created_at END ASC,
+                 CASE WHEN ${sort}::text = 'date' AND ${dir}::text = 'desc' THEN p.created_at END DESC,
+                 CASE WHEN ${sort}::text = 'amount' AND ${dir}::text = 'asc' THEN p.total END ASC,
+                 CASE WHEN ${sort}::text = 'amount' AND ${dir}::text = 'desc' THEN p.total END DESC,
+                 CASE WHEN ${sort}::text = 'number' AND ${dir}::text = 'asc' THEN p.number_seq END ASC NULLS LAST,
+                 CASE WHEN ${sort}::text = 'number' AND ${dir}::text = 'desc' THEN p.number_seq END DESC NULLS LAST,
+                 p.voucher_date DESC, p.created_at DESC, p.id DESC) AS ord
+          FROM picked p
+      )
+      SELECT o.id::text AS id, o.voucher_type AS type, o.status, o.number, o.voucher_date::text AS date, o.narration,
+             o.total::numeric(18,2)::text AS total,
              rev.reversal_id::text AS reversed_by_id, rvv.number AS reversed_by_number,
              rr.original_id::text AS reverses_id, ro.number AS reverses_number,
-             v.replaces_voucher_id::text AS replaces_id, rp.number AS replaces_number
-        FROM app.vouchers v
-        LEFT JOIN app.voucher_reversals rev ON rev.original_id = v.id
+             o.replaces_voucher_id::text AS replaces_id, rp.number AS replaces_number
+        FROM (SELECT r.* FROM ranked r WHERE r.ord > ${offset}::int AND r.ord <= ${offset + limit}::int) o
+        LEFT JOIN app.voucher_reversals rev ON rev.original_id = o.id
         LEFT JOIN app.vouchers rvv ON rvv.id = rev.reversal_id
-        LEFT JOIN app.voucher_reversals rr ON rr.reversal_id = v.id
+        LEFT JOIN app.voucher_reversals rr ON rr.reversal_id = o.id
         LEFT JOIN app.vouchers ro ON ro.id = rr.original_id
-        LEFT JOIN app.vouchers rp ON rp.id = v.replaces_voucher_id
-       WHERE v.company_id = app.current_company_id()
-         AND (${status}::text IS NULL OR v.status = ${status}::text)
-         AND (${type}::text IS NULL OR v.voucher_type = ${type}::text)
-       ORDER BY v.voucher_date DESC, v.created_at DESC, v.id DESC
-       LIMIT ${limit + 1}::int`;
-    const vouchers = rows.slice(0, limit).flatMap((r): VoucherSummary[] =>
+        LEFT JOIN app.vouchers rp ON rp.id = o.replaces_voucher_id
+       ORDER BY o.ord`;
+    const vouchers = rows.flatMap((r): VoucherSummary[] =>
       // The database CHECKs guarantee a valid type and status; a row that somehow is not one is left out, not guessed.
       isVoucherType(r.type) && isVoucherStatus(r.status)
         ? [
@@ -172,7 +256,10 @@ export async function getVoucherList(
       permissions: [...permissions].sort(),
       activeLedgerCount,
       limit,
-      truncated: rows.length > limit,
+      truncated: page < pageCount,
+      matchCount,
+      page,
+      pageCount,
     };
   });
 }

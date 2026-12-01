@@ -69,7 +69,10 @@ export function AcceptInvitation({ signedInAs }: { signedInAs: string | null }) 
         <Alert variant={error ? "error" : "info"} role="status">
           {error ?? "Open the invitation link you were sent. It looks like this link is missing its code."}
         </Alert>
-        <Link href="/companies" className={buttonVariants({ variant: "outline", size: "lg", className: "w-full" })}>
+        <Link
+          href="/companies"
+          className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 w-full sm:h-10" })}
+        >
           Go to your companies
         </Link>
       </div>
@@ -82,7 +85,10 @@ export function AcceptInvitation({ signedInAs }: { signedInAs: string | null }) 
         <p className="text-center text-sm">
           You have an invitation. Sign in with the e-mail address it was sent to, then come back here.
         </p>
-        <Link href="/login?next=/invitations/accept" className={buttonVariants({ size: "lg", className: "w-full" })}>
+        <Link
+          href="/login?next=/invitations/accept"
+          className={buttonVariants({ size: "lg", className: "h-11 w-full sm:h-10" })}
+        >
           Sign in to accept the invitation
         </Link>
       </div>
@@ -92,8 +98,8 @@ export function AcceptInvitation({ signedInAs }: { signedInAs: string | null }) 
   return (
     <div className="space-y-5">
       <div className="bg-muted/50 rounded-lg border p-4 text-center text-sm">
-        You are signed in as <strong className="font-semibold break-all">{signedInAs}</strong>. Accept the invitation
-        with this account?
+        You are signed in as <strong className="font-semibold wrap-anywhere">{signedInAs}</strong>. Accept the
+        invitation with this account?
       </div>
       {error ? (
         <Alert variant="error" role="alert">
@@ -103,7 +109,7 @@ export function AcceptInvitation({ signedInAs }: { signedInAs: string | null }) 
       <Button
         type="button"
         size="lg"
-        className="w-full"
+        className="h-11 w-full sm:h-10"
         disabled={pending}
         onClick={() =>
           startTransition(async () => {

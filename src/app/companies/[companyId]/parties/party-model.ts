@@ -67,3 +67,20 @@ export function amountProblem(text: string): string | null {
 export function isFinancialYearProblem(token: KgToken | null | undefined): boolean {
   return token === "kg_no_financial_year" || token === "kg_fy_locked";
 }
+
+/** "Mehta & Sons" -> "MS": the first letter or digit of the first two words (symbols such as "&" are skipped). */
+export function partyInitials(name: string): string {
+  const words = name
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
+    .filter((word) => word !== "");
+  const letters = words.slice(0, 2).map((word) => Array.from(word)[0] ?? "");
+  return letters.join("").toLocaleUpperCase("en") || "?";
+}
+
+/** Whether a party's name or code contains what was typed in the search box (case-insensitive; empty matches all). */
+export function matchesQuery(row: { name: string; code: string | null }, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  return row.name.toLowerCase().includes(needle) || (row.code ?? "").toLowerCase().includes(needle);
+}

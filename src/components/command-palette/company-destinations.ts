@@ -22,12 +22,12 @@ interface Entry {
  */
 const ENTRIES: readonly Entry[] = [
   {
-    slug: "overview",
+    slug: "dashboard",
     path: "",
-    label: "Overview",
+    label: "Dashboard",
     group: "Company",
     needs: "company.view",
-    keywords: ["company", "profile", "home", "dashboard", "gateway"],
+    keywords: ["overview", "home", "summary", "gateway", "position", "cash"],
   },
   {
     slug: "members",
@@ -94,6 +94,14 @@ const ENTRIES: readonly Entry[] = [
     keywords: ["history", "changes", "trail", "activity"],
   },
   {
+    slug: "settings",
+    path: "/settings",
+    label: "Settings",
+    group: "Company",
+    needs: "company.view",
+    keywords: ["company profile", "company name", "legal name", "currency", "preferences"],
+  },
+  {
     slug: "day-book",
     path: "/reports/day-book",
     label: "Day Book",
@@ -116,6 +124,14 @@ const ENTRIES: readonly Entry[] = [
     group: "Report",
     needs: "vouchers.view",
     keywords: ["tb", "balances", "debit", "credit"],
+  },
+  {
+    slug: "opening-balances",
+    path: "/vouchers/opening",
+    label: "Opening balances",
+    group: "Voucher",
+    needs: "vouchers.view",
+    keywords: ["starting balances", "brought forward", "opening entry", "begin", "set up books"],
   },
   {
     slug: "new-payment",
