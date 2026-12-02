@@ -97,6 +97,54 @@ describe("row-change capture (AC-6)", () => {
     });
   });
 
+  it("the invoice tables are audited like the voucher tables (Phase 3a); a row without an id column is found by its voucher id", async () => {
+    await scenario(async (s) => {
+      await s.admin();
+      const { rows } = await s.c.query<{ tbl: string }>(
+        `SELECT c.relname AS tbl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'app' AND c.relname IN ('invoices', 'invoice_lines', 'invoice_settings')
+            AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'audit_capture' AND NOT t.tgisinternal)
+          ORDER BY 1`,
+      );
+      expect(rows.map((r) => r.tbl)).toEqual(["invoice_lines", "invoice_settings", "invoices"]);
+      // the entity id falls back to voucher_id only for tables WITHOUT an id column: every other table keeps its own id
+      await s.admin({ triggers: true });
+      const co = await s.company();
+      await s.admin({ triggers: true });
+      const g = (
+        await s.c.query(
+          "INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'G','asset') RETURNING id",
+          [co],
+        )
+      ).rows[0].id as string;
+      const l = (
+        await s.c.query(
+          "INSERT INTO app.ledgers (company_id, group_id, name, party_kind) VALUES ($1,$2,'P','customer') RETURNING id",
+          [co, g],
+        )
+      ).rows[0].id as string;
+      const v = (
+        await s.c.query(
+          "INSERT INTO app.vouchers (company_id, voucher_type, voucher_date) VALUES ($1,'sales','2026-06-05') RETURNING id",
+          [co],
+        )
+      ).rows[0].id as string;
+      await s.c.query(
+        "INSERT INTO app.invoices (voucher_id, company_id, kind, party_ledger_id, subtotal, round_off, total) VALUES ($1,$2,'sales',$3,100.00,0.00,100.00)",
+        [v, co, l],
+      );
+      const audited = await s.q<{ entity_type: string; entity_id: string | null }>(
+        "SELECT entity_type, entity_id FROM app.audit_log WHERE company_id = $1 AND entity_type IN ('vouchers','invoices','ledgers') ORDER BY id",
+        [co],
+      );
+      expect(audited).toEqual([
+        { entity_type: "ledgers", entity_id: l }, // has an id column: unchanged behaviour
+        { entity_type: "vouchers", entity_id: v },
+        { entity_type: "invoices", entity_id: v }, // no id column: the voucher id
+      ]);
+    });
+  });
+
   it("memberships, roles and financial years are captured with the company id and the actor from the context", async () => {
     await scenario(async (s) => {
       const [owner, acct] = [await s.user(), await s.user()];

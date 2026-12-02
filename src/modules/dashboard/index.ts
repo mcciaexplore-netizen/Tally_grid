@@ -3,7 +3,7 @@ import type { VerifiedUser } from "@/lib/auth/verified-user.server";
 import type { Permission } from "@/lib/permissions";
 import { readInCompany, type CompanyContext } from "@/lib/tenant.server";
 import { partyTotals, type BalanceSide } from "@/modules/parties";
-import { isVoucherType, todayInIndia, type VoucherType } from "@/modules/vouchers";
+import { isDisplayVoucherType, todayInIndia, type DisplayVoucherType } from "@/modules/vouchers";
 import {
   actionLabel,
   buildChecklist,
@@ -118,7 +118,7 @@ export interface MoneyPosition {
 
 export interface RecentVoucher {
   id: string;
-  type: VoucherType;
+  type: DisplayVoucherType;
   status: "draft" | "posted";
   /** `null` for a draft. */
   number: string | null;
@@ -380,7 +380,7 @@ async function loadRecentVouchers(tx: Tx): Promise<RecentVoucher[]> {
      LIMIT ${RECENT_LIMIT}::int`;
   return rows.flatMap((r): RecentVoucher[] =>
     // The database CHECKs guarantee a valid type and status; a row that somehow is not one is left out, not guessed.
-    isVoucherType(r.type) && (r.status === "draft" || r.status === "posted")
+    isDisplayVoucherType(r.type) && (r.status === "draft" || r.status === "posted")
       ? [
           {
             id: r.id,

@@ -8,12 +8,12 @@ import { readInCompany, writeInCompany, type CompanyContext } from "@/lib/tenant
 import {
   clampListLimit,
   DEFAULT_NUMBER_FORMAT,
+  DISPLAY_VOUCHER_TYPES,
+  isDisplayVoucherType,
   isVoucherStatus,
-  isVoucherType,
-  VOUCHER_TYPES,
+  type DisplayVoucherType,
   type NumberFormat,
   type VoucherStatus,
-  type VoucherType,
 } from "./model";
 import {
   likePattern,
@@ -31,6 +31,10 @@ export {
   DEFAULT_LIST_LIMIT,
   DEFAULT_NUMBER_FORMAT,
   GUIDANCE_NOTE,
+  DISPLAY_VOUCHER_TYPES,
+  INVOICE_VOUCHER_TYPES,
+  isDisplayVoucherType,
+  isInvoiceVoucherType,
   isVoucherNotice,
   isVoucherStatus,
   isVoucherType,
@@ -45,6 +49,8 @@ export {
   VOUCHER_STATUSES,
   VOUCHER_TYPE_LABELS,
   VOUCHER_TYPES,
+  type DisplayVoucherType,
+  type InvoiceVoucherType,
   type NumberFormat,
   type VoucherNotice,
   type VoucherStatus,
@@ -85,7 +91,8 @@ export interface VoucherRef {
 
 export interface VoucherSummary {
   id: string;
-  type: VoucherType;
+  /** Any stored type, including "sales" and "purchase" (invoices); only the first four can be created in the grid. */
+  type: DisplayVoucherType;
   status: VoucherStatus;
   number: string | null;
   date: string;
@@ -228,7 +235,7 @@ export async function getVoucherList(
        ORDER BY o.ord`;
     const vouchers = rows.flatMap((r): VoucherSummary[] =>
       // The database CHECKs guarantee a valid type and status; a row that somehow is not one is left out, not guessed.
-      isVoucherType(r.type) && isVoucherStatus(r.status)
+      isDisplayVoucherType(r.type) && isVoucherStatus(r.status)
         ? [
             {
               id: r.id,
@@ -278,7 +285,8 @@ export interface VoucherLine {
 
 export interface VoucherDetail {
   id: string;
-  type: VoucherType;
+  /** Any stored type, including "sales" and "purchase" (invoices): open those on their invoice page. */
+  type: DisplayVoucherType;
   status: VoucherStatus;
   number: string | null;
   date: string;
@@ -346,7 +354,7 @@ export async function getVoucher(
         LEFT JOIN app.vouchers rp ON rp.id = v.replaces_voucher_id
         LEFT JOIN app.vouchers repl ON repl.replaces_voucher_id = v.id AND repl.status <> 'discarded'
        WHERE v.id = ${voucherId}::uuid AND v.company_id = app.current_company_id()`;
-    if (!row || !isVoucherType(row.type) || !isVoucherStatus(row.status)) return null;
+    if (!row || !isDisplayVoucherType(row.type) || !isVoucherStatus(row.status)) return null;
 
     const lineRows = await tx.$queryRaw<
       {
@@ -484,7 +492,7 @@ export async function getNumberFormats(user: VerifiedUser, companyIdHint: string
         FROM app.voucher_number_formats WHERE company_id = app.current_company_id()`;
     const configured = new Map(rows.map((r) => [r.type, r]));
     return {
-      formats: VOUCHER_TYPES.map((type) => {
+      formats: DISPLAY_VOUCHER_TYPES.map((type) => {
         const row = configured.get(type);
         return {
           type,

@@ -1,0 +1,283 @@
+import { KG_MESSAGES } from "@/lib/kg-errors";
+import { checkLine, formatInr, Money, previewTotals, type TotalsPreview } from "@/lib/money";
+import { MAX_INVOICE_LINES } from "@/components/invoices/invoice-pure";
+import type { FormState } from "../../_components/form-ui";
+
+/**
+ * Plain, client-safe shapes and helpers for the invoice entry form. The pages (Server Components) pass data down as
+ * props; nothing here touches the server or a database.
+ *
+ * MONEY: quantities, rates and amounts are decimal STRINGS. The exact line amount, the subtotal, the whole-rupee total and
+ * the round-off come from `previewTotals` / `checkLine` of `@/lib/money` (BigInt, CA-12: only the final total is rounded; a
+ * line amount that is not exact to the paisa is REFUSED, never rounded). The only arithmetic written here is the exact
+ * product shown to explain a refusal, done in BigInt.
+ */
+
+export interface InvoiceLineState {
+  /** A stable identity for React and for moving focus; never sent to the server. */
+  key: string;
+  description: string;
+  quantity: string;
+  rate: string;
+  ledgerId: string;
+  /** Shown when `ledgerId` is not among the active ledgers (a ledger deactivated after the draft was saved). */
+  ledgerLabel: string;
+  /** Bumped when the FORM (not the person) sets the ledger, so the ledger picker shows the new name. */
+  ledgerSync?: number;
+}
+
+export const INITIAL_ROWS = 3;
+export const MIN_ROWS = 1;
+export const MAX_ROWS = MAX_INVOICE_LINES;
+
+export function emptyLine(key: string, ledgerId = "", ledgerLabel = ""): InvoiceLineState {
+  return { key, description: "", quantity: "", rate: "", ledgerId, ledgerLabel };
+}
+
+/** At least `INITIAL_ROWS` rows for a new document, at least one for a saved draft. Keys continue the sequence. */
+export function padRows(lines: readonly InvoiceLineState[], minimum = INITIAL_ROWS): InvoiceLineState[] {
+  const rows = [...lines];
+  while (rows.length < minimum) rows.push(emptyLine(`line-${rows.length}`));
+  return rows;
+}
+
+/** A row nobody has started: the ledger is ignored because a new row may carry the previous row's ledger. */
+export function isBlankLine(line: InvoiceLineState): boolean {
+  return line.description.trim() === "" && line.quantity.trim() === "" && line.rate.trim() === "";
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Typing a quantity or a rate
+// ---------------------------------------------------------------------------------------------------------------
+
+const INDIAN_GROUPING = /^\d{1,3}(,\d{2})*,\d{3}(\.\d*)?$/;
+const WESTERN_GROUPING = /^\d{1,3}(,\d{3})+(\.\d*)?$/;
+const QUANTITY = /^([0-9]{1,12})(?:\.([0-9]{1,3}))?$/;
+const RATE = /^([0-9]{1,16})(?:\.([0-9]{1,2}))?$/;
+
+/**
+ * What a person typed as a plain decimal string: "1,50,000.5" becomes "150000.5", ".5" becomes "0.5", "5." becomes "5".
+ * Never rounds and never drops a digit. Text that is not a plain decimal is returned trimmed, unchanged, so the checks
+ * below can refuse it.
+ */
+export function canonicalDecimal(raw: string): string {
+  const typed = raw.trim();
+  if (typed === "") return "";
+  let plain = typed;
+  if (plain.includes(",")) {
+    if (!INDIAN_GROUPING.test(plain) && !WESTERN_GROUPING.test(plain)) return typed;
+    plain = plain.replaceAll(",", "");
+  }
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(plain);
+  const wholePart = match?.[1] ?? "";
+  const fractionPart = match?.[2] ?? "";
+  if (!match || (wholePart === "" && fractionPart === "")) return typed;
+  const whole = wholePart.replace(/^0+(?=\d)/, "") || "0";
+  return fractionPart === "" ? whole : `${whole}.${fractionPart}`;
+}
+
+/**
+ * A quantity from the database ("2.500") as it is shown and edited: trailing zeros of the fraction are dropped ("2.5",
+ * "10"). Pure text work on the decimal string; the value is never changed and never goes through a JavaScript number.
+ */
+export function showQuantity(text: string): string {
+  return /^\d+\.\d+$/.test(text) ? text.replace(/\.?0+$/, "") : text;
+}
+
+/** Quantity x rate written out EXACTLY ("16.665"), for explaining a refusal. `null` when either text is not valid. */
+export function exactProduct(quantity: string, rate: string): string | null {
+  const q = QUANTITY.exec(canonicalDecimal(quantity));
+  const r = RATE.exec(canonicalDecimal(rate));
+  if (!q || !r) return null;
+  const thousandths = BigInt(`${q[1]}${(q[2] ?? "").padEnd(3, "0")}`);
+  const hundredths = BigInt(`${r[1]}${(r[2] ?? "").padEnd(2, "0")}`);
+  const product = (thousandths * hundredths).toString().padStart(6, "0"); // hundred-thousandths of a rupee
+  const whole = product.slice(0, -5);
+  const fraction = product.slice(-5).replace(/0+$/, "").padEnd(2, "0");
+  return `${whole}.${fraction}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Problems of one row
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface RowIssue {
+  field: "description" | "quantity" | "rate" | "ledger" | "amount";
+  message: string;
+}
+
+const QUANTITY_MESSAGE = KG_MESSAGES.kg_invalid_quantity;
+const RATE_MESSAGE = KG_MESSAGES.kg_invalid_rate;
+
+function quantityValid(raw: string): boolean {
+  const text = canonicalDecimal(raw);
+  const match = QUANTITY.exec(text);
+  return match !== null && /[1-9]/.test(`${match[1]}${match[2] ?? ""}`);
+}
+
+function rateValid(raw: string): boolean {
+  return RATE.test(canonicalDecimal(raw));
+}
+
+/**
+ * Problems of one row. Something unreadable is always reported (it can never be saved), and so is a product that is not
+ * exact to the paisa (with the exact product, so the person can change the quantity or the rate). With `strict` (after a
+ * failed save) what is merely missing is reported too: a description, a quantity, a rate or a ledger.
+ */
+export function rowIssues(line: InvoiceLineState, strict: boolean): RowIssue[] {
+  if (isBlankLine(line)) return [];
+  const issues: RowIssue[] = [];
+  if (strict && line.description.trim() === "") {
+    issues.push({ field: "description", message: KG_MESSAGES.kg_invalid_line_description });
+  }
+  const hasQuantity = line.quantity.trim() !== "";
+  const hasRate = line.rate.trim() !== "";
+  if (hasQuantity ? !quantityValid(line.quantity) : strict)
+    issues.push({ field: "quantity", message: QUANTITY_MESSAGE });
+  if (hasRate ? !rateValid(line.rate) : strict) issues.push({ field: "rate", message: RATE_MESSAGE });
+  if (hasQuantity && hasRate && quantityValid(line.quantity) && rateValid(line.rate)) {
+    const checked = checkLine(canonicalDecimal(line.quantity), canonicalDecimal(line.rate));
+    if (!checked.ok) {
+      if (checked.problem === "inexact") {
+        const exact = exactProduct(line.quantity, line.rate);
+        issues.push({
+          field: "amount",
+          message: `${KG_MESSAGES.kg_line_amount_inexact}${exact ? ` The exact product is ${exact}.` : ""}`,
+        });
+      } else if (checked.problem === "zero") {
+        issues.push({ field: "amount", message: KG_MESSAGES.kg_line_amount_zero });
+      } else if (checked.problem === "out_of_range") {
+        issues.push({ field: "amount", message: "That amount is too large." });
+      }
+    }
+  }
+  if (strict && line.ledgerId === "") issues.push({ field: "ledger", message: "Choose a ledger from the list." });
+  return issues;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Totals (live)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface InvoiceTotals {
+  preview: TotalsPreview;
+  /** Rows the person has started (blank rows are left out of every total). */
+  filledLines: number;
+  /** The exact amount of each started row by its key; `null` where the row has a problem or is incomplete. */
+  amountByKey: ReadonlyMap<string, Money | null>;
+}
+
+/** The exact line amounts, the subtotal, the whole-rupee total and the round-off of what is typed so far. */
+export function computeInvoiceTotals(lines: readonly InvoiceLineState[]): InvoiceTotals {
+  const filled = lines.filter((l) => !isBlankLine(l));
+  const preview = previewTotals(
+    filled.map((l) => ({ quantity: canonicalDecimal(l.quantity), rate: canonicalDecimal(l.rate) })),
+  );
+  const amountByKey = new Map<string, Money | null>();
+  filled.forEach((l, index) => amountByKey.set(l.key, preview.amounts[index] ?? null));
+  return { preview, filledLines: filled.length, amountByKey };
+}
+
+/** "+0.50", "-0.49" or "0.00": the round-off with its sign, in plain words-free notation (no Dr / Cr). */
+export function signedRoundOff(roundOff: Money): string {
+  if (roundOff.isZero()) return formatInr(roundOff);
+  return `${roundOff.isNegative() ? "-" : "+"}${formatInr(roundOff.abs())}`;
+}
+
+/** The one sentence under the totals that says whether the document can be saved, from the first blocker. */
+export function blockerText(totals: InvoiceTotals): string {
+  if (totals.filledLines === 0) return "Add at least one line.";
+  switch (totals.preview.blocker) {
+    case "line_problem":
+      return "Fix the lines marked above before saving.";
+    case "total_zero":
+      return KG_MESSAGES.kg_invoice_total_zero;
+    case "out_of_range":
+      return "The total is too large.";
+    case "no_lines":
+      return "Add at least one line.";
+    default:
+      return "";
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What is sent to the server
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A line as the server action reads it: trimmed text, canonical decimal strings. */
+export interface WireInvoiceLine {
+  description: string;
+  quantity: string;
+  rate: string;
+  ledgerId: string;
+}
+
+export interface LineProblemText {
+  /** The row position the person sees (1-based). */
+  row: number;
+  message: string;
+}
+
+/**
+ * Turns the grid into what is saved: blank rows are dropped, every other row must be complete and exact. Problems are
+ * listed per row so the person can fix them before anything is sent. The database stays the authority.
+ */
+export function prepareLines(lines: readonly InvoiceLineState[]): {
+  lines: WireInvoiceLine[];
+  problems: LineProblemText[];
+} {
+  const wire: WireInvoiceLine[] = [];
+  const problems: LineProblemText[] = [];
+  lines.forEach((line, index) => {
+    if (isBlankLine(line)) return;
+    const row = index + 1;
+    const issues = rowIssues(line, true);
+    if (issues.length > 0) {
+      for (const issue of issues) problems.push({ row, message: `Line ${row}: ${issue.message}` });
+      return;
+    }
+    wire.push({
+      description: line.description.trim(),
+      quantity: canonicalDecimal(line.quantity),
+      rate: canonicalDecimal(line.rate),
+      ledgerId: line.ledgerId,
+    });
+  });
+  if (wire.length === 0 && problems.length === 0) problems.push({ row: 1, message: "Add at least one line." });
+  return { lines: wire, problems };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Form state returned by the server actions
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What an action returns to a form. `token` lets the form add a helpful link (for example to Financial years). */
+export interface InvoiceActionState extends FormState {
+  token?: string | null;
+}
+export const INITIAL_INVOICE_STATE: InvoiceActionState = { error: null };
+
+/** A saved line as the server returns it for editing. */
+export function lineFromSaved(
+  key: string,
+  saved: { description: string; quantity: string; rate: string; ledgerId: string; ledgerName: string },
+): InvoiceLineState {
+  return {
+    key,
+    description: saved.description,
+    quantity: showQuantity(saved.quantity),
+    rate: saved.rate,
+    ledgerId: saved.ledgerId,
+    ledgerLabel: saved.ledgerName,
+  };
+}
+
+/** The party as a picker option (a party is a ledger with a label; the label says whether it is a customer or a supplier). */
+export interface PartyChoice {
+  id: string;
+  name: string;
+  code: string | null;
+  /** "Customer" or "Supplier". */
+  path: string;
+}

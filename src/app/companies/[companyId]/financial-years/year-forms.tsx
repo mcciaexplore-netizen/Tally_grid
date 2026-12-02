@@ -69,7 +69,7 @@ export function ReopenForm({ companyId, yearId, label }: { companyId: string; ye
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 flex-1">
           <Field id={`reason-${yearId}`} label={`Reason for re-opening ${label} (required)`}>
-            <Input id={`reason-${yearId}`} name="reason" required minLength={5} maxLength={500} />
+            <Input id={`reason-${yearId}`} name="reason" required minLength={30} maxLength={500} />
           </Field>
         </div>
         <Button type="submit" variant="outline" disabled={pending} className="h-11 w-full sm:h-9 sm:w-auto">

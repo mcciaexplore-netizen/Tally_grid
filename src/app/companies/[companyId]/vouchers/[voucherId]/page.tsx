@@ -12,7 +12,9 @@ import {
   getVoucher,
   getVoucherFormData,
   GUIDANCE_NOTE,
+  isInvoiceVoucherType,
   isVoucherNotice,
+  isVoucherType,
   numberLabel,
   todayInIndia,
   TYPE_GUIDANCE,
@@ -58,7 +60,7 @@ function noticeContent(
         ),
         actions: (
           <>
-            {can.create ? (
+            {can.create && isVoucherType(voucher.type) ? (
               <Link className={actionLink} href={`${base}/new?type=${voucher.type}`}>
                 <Icon name="plus" className="size-3.5" />
                 New {VOUCHER_TYPE_LABELS[voucher.type].toLowerCase()}
@@ -134,7 +136,11 @@ export default async function VoucherPage({
   const canReverse = permissions.includes("vouchers.reverse");
   const base = `/companies/${companyId}/vouchers`;
   const typeLabel = VOUCHER_TYPE_LABELS[voucher.type];
-  const form = voucher.status === "draft" && canCreate ? await getVoucherFormData(user, companyId) : null;
+  // An invoice (sales or purchase) is edited on its own invoice page, never in the generic grid (Phase 3a, AC-1).
+  const form =
+    voucher.status === "draft" && canCreate && isVoucherType(voucher.type)
+      ? await getVoucherFormData(user, companyId)
+      : null;
 
   const title =
     voucher.status === "posted"
@@ -160,7 +166,7 @@ export default async function VoucherPage({
           back={{ href: base, label: "Back to vouchers" }}
           description={description}
           actions={
-            !notice && voucher.status === "posted" && canCreate ? (
+            !notice && voucher.status === "posted" && canCreate && isVoucherType(voucher.type) ? (
               <Link className={actionLink} href={`${base}/new?type=${voucher.type}`}>
                 <Icon name="plus" className="size-3.5" />
                 New {typeLabel.toLowerCase()}
@@ -191,7 +197,20 @@ export default async function VoucherPage({
         </Alert>
       ) : null}
 
-      {form ? (
+      {isInvoiceVoucherType(voucher.type) && !voucher.reverses ? (
+        <Alert variant="info">
+          This is {voucher.type === "sales" ? "a sales invoice" : "a purchase bill"}.{" "}
+          <Link
+            className="font-medium underline underline-offset-4"
+            href={`/companies/${companyId}/invoices/${voucher.id}`}
+          >
+            Open it as {voucher.type === "sales" ? "an invoice" : "a bill"}
+          </Link>{" "}
+          to see its lines and totals{voucher.status === "draft" ? ", or to edit it" : ""}.
+        </Alert>
+      ) : null}
+
+      {form && isVoucherType(voucher.type) ? (
         <VoucherForm
           companyId={companyId}
           voucherId={voucher.id}

@@ -67,7 +67,7 @@ describe("app.create_financial_year (AC-5)", () => {
     ["end before start", "x", "2027-03-31", "2026-04-01", "kg_invalid_dates"],
     ["end equals start", "x", "2026-04-01", "2026-04-01", "kg_invalid_dates"],
     ["longer than 732 days (typo guard)", "x", "2026-01-01", "2028-01-04", "kg_invalid_dates"],
-    ["before 1900", "x", "1899-04-01", "1900-03-31", "kg_invalid_dates"],
+    ["before 2000", "x", "1999-04-01", "2000-03-31", "kg_invalid_dates"],
     ["after 2100", "x", "2100-04-01", "2101-03-31", "kg_invalid_dates"],
     ["missing dates", "x", null, null, "kg_invalid_dates"],
     ["blank label", "   ", "2026-04-01", "2027-03-31", "kg_invalid_label"],
@@ -153,25 +153,31 @@ describe("app.set_financial_year_status (AC-5)", () => {
       const { owner, admin, co, id } = await setup(s);
       await s.as(admin.id, co);
       expect(await s.kg("SELECT app.set_financial_year_status($1,'locked',NULL)", [id])).toBe("OK"); // Admin may lock
-      expect(await s.kg("SELECT app.set_financial_year_status($1,'open','because I want to')", [id])).toBe(
-        "kg_forbidden",
-      ); // not unlock
+      expect(
+        await s.kg("SELECT app.set_financial_year_status($1,'open','because I want to reopen this year now')", [id]),
+      ).toBe("kg_forbidden"); // not unlock
       await s.as(owner.id, co);
       expect(await s.kg("SELECT app.set_financial_year_status($1,'open',NULL)", [id])).toBe("kg_reason_required");
       expect(await s.kg("SELECT app.set_financial_year_status($1,'open','abc')", [id])).toBe("kg_reason_required"); // too short
+      // CA-04 (owner-confirmed register, 2026-12-01): at least 30 characters; 29 is refused, exactly 30 is accepted
+      expect(await s.kg("SELECT app.set_financial_year_status($1,'open',$2)", [id, "x".repeat(29)])).toBe(
+        "kg_reason_required",
+      );
+      expect(await s.kg("SELECT app.set_financial_year_status($1,'open',$2)", [id, "y".repeat(30)])).toBe("OK");
+      expect(await s.kg("SELECT app.set_financial_year_status($1,'locked',NULL)", [id])).toBe("OK"); // lock again for the cases below
       expect(await s.kg("SELECT app.set_financial_year_status($1,'open',$2)", [id, "r".repeat(501)])).toBe(
         "kg_invalid_reason",
       );
-      expect(await s.kg("SELECT app.set_financial_year_status($1,'open','Correcting an omitted entry')", [id])).toBe(
-        "OK",
-      );
+      expect(
+        await s.kg("SELECT app.set_financial_year_status($1,'open','Correcting an omitted entry in the books')", [id]),
+      ).toBe("OK");
       const [fy] = await s.q<{ status: string; status_reason: string; status_changed_by: string; has_at: boolean }>(
         "SELECT status, status_reason, status_changed_by, status_changed_at IS NOT NULL AS has_at FROM app.financial_years WHERE id = $1",
         [id],
       );
       expect(fy).toEqual({
         status: "open",
-        status_reason: "Correcting an omitted entry",
+        status_reason: "Correcting an omitted entry in the books",
         status_changed_by: owner.id,
         has_at: true,
       });
@@ -180,7 +186,14 @@ describe("app.set_financial_year_status (AC-5)", () => {
         "SELECT action, after FROM app.audit_log WHERE entity_type='financial_years' AND entity_id = $1 ORDER BY id",
         [id],
       );
-      expect(acts.map((a) => `${a.action}:${a.after.status}`)).toEqual(["insert:open", "update:locked", "update:open"]);
+      // insert, lock, re-open (the exactly-30-character reason), lock again, re-open (the final reason)
+      expect(acts.map((a) => `${a.action}:${a.after.status}`)).toEqual([
+        "insert:open",
+        "update:locked",
+        "update:open",
+        "update:locked",
+        "update:open",
+      ]);
     });
   });
 
@@ -194,7 +207,9 @@ describe("app.set_financial_year_status (AC-5)", () => {
         "SELECT app.create_financial_year('2026-27','2026-04-01','2027-03-31') AS id",
       );
       await s.as(owner.id, co);
-      expect(await s.kg("SELECT app.set_financial_year_status($1,'open','still open now')", [id])).toBe("OK");
+      expect(
+        await s.kg("SELECT app.set_financial_year_status($1,'open','still open now, nothing to re-open here')", [id]),
+      ).toBe("OK");
       expect(await s.kg("SELECT app.set_financial_year_status($1,'closed',NULL)", [id])).toBe("kg_invalid_status"); // Q-005 owns `closed`
       expect(await s.kg("SELECT app.set_financial_year_status($1,'locked',NULL)", [uuid()])).toBe("kg_not_found");
       expect(await s.kg("SELECT app.set_financial_year_status($1,'locked',NULL)", [foreign])).toBe("kg_not_found");

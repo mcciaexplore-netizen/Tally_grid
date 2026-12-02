@@ -9,6 +9,11 @@
  * Contents: financial year 2026-27, the PROVISIONAL starter chart (CA-05), nine ledgers, a few posted vouchers with
  * manual amounts only (no GST, no stock: those phases do not exist yet), one wrong entry that is reversed and
  * replaced (the correction chain of D-008), and one draft left unposted. Demo data, not accounting advice.
+ *
+ * Invoices (Phase 3a, D-058), added by a second step that is safe to repeat on its own: a Round Off ledger chosen as the
+ * company's (the group "Indirect Expenses" is a DEMO choice, not advice: the company decides), three posted sales invoices
+ * to Mehta & Sons (the total rounded up, rounded down, and a whole-rupee total), one posted purchase bill from Rathi
+ * Wholesale and one sales invoice draft. Skipped once the company has any invoice, so nothing is ever duplicated.
  */
 import { createHmac } from "node:crypto";
 import pg from "pg";
@@ -180,6 +185,84 @@ try {
       await admin.query("SELECT id, party_kind FROM app.ledgers WHERE company_id = $1 AND name = $2", [company, name])
     ).rows[0];
     if (row && row.party_kind !== kind) await act("SELECT app.set_ledger_party_kind($1,$2) AS v", [row.id, kind]);
+  }
+
+  // Invoices (Phase 3a, D-058): through the real functions as the demo Owner; nothing is added if invoices already exist.
+  const haveInvoices = (
+    await admin.query("SELECT count(*)::int AS n FROM app.invoices WHERE company_id = $1", [company])
+  ).rows[0].n;
+  const idOf = async (table, name) =>
+    (await admin.query(`SELECT id FROM app.${table} WHERE company_id = $1 AND name = $2`, [company, name])).rows[0]?.id;
+  if (haveInvoices > 0) {
+    console.log(`Sharma Traders already has ${haveInvoices} invoices or bills: none added.`);
+  } else {
+    const mehta = await idOf("ledgers", "Mehta & Sons");
+    const rathi = await idOf("ledgers", "Rathi Wholesale");
+    const sales = await idOf("ledgers", "Sales");
+    const purchases = await idOf("ledgers", "Purchases");
+    const indirect = await idOf("account_groups", "Indirect Expenses");
+    if (!mehta || !rathi || !sales || !purchases || !indirect) {
+      console.log("The demo ledgers are missing (run the demo books first): no invoices added.");
+    } else {
+      let roundOff = await idOf("ledgers", "Round Off");
+      roundOff ??= await act("SELECT app.create_ledger($1,'Round Off',NULL,NULL) AS v", [indirect]);
+      await act("SELECT app.set_round_off_ledger($1) AS v", [roundOff]);
+
+      const line = (description, quantity, rate, ledgerId) => ({ description, quantity, rate, ledger_id: ledgerId });
+      const invoice = async (kind, party, date, due, reference, notes, lines, post = true) => {
+        const id = await act("SELECT app.save_invoice_draft(NULL,$1,$2,$3,$4,$5,$6,$7::jsonb,NULL) AS v", [
+          kind,
+          party,
+          date,
+          due,
+          reference,
+          notes,
+          JSON.stringify(lines),
+        ]);
+        if (post) await act("SELECT app.post_voucher($1) AS v", [id]);
+        return id;
+      };
+
+      // 16,080.50 -> total 16,081.00 (round off +0.50: 50 paise rounds up)
+      await invoice("sales", mehta, "2026-09-15", "2026-10-15", null, "Delivery to the Pune site", [
+        line("Cement bags, 50 kg", "40", "395.75", sales),
+        line("Transport charges", "1", "250.50", sales),
+      ]);
+      // 5,046.30 -> total 5,046.00 (round off -0.30: below 50 paise rounds down)
+      await invoice("sales", mehta, "2026-10-12", "2026-11-11", null, null, [
+        line("Paint, 20 litre tin", "3", "1500.10", sales),
+        line("Brushes, set", "12", "45.50", sales),
+      ]);
+      // 18,500.00 (a whole-rupee total: no round off)
+      await invoice("sales", mehta, "2026-11-10", "2026-12-10", null, null, [
+        line("Hardware kit", "10", "1850.00", sales),
+      ]);
+      // A bill from the supplier: 4,500.00 (no round off)
+      await invoice("purchase", rathi, "2026-10-10", "2026-11-09", "RW/2026/1187", null, [
+        line("Steel rods, 12 mm", "100", "42.35", purchases),
+        line("Loading and unloading", "1", "265.00", purchases),
+      ]);
+      // A draft that is not posted yet: drafts never reach a report (INV-02).
+      await invoice(
+        "sales",
+        mehta,
+        "2026-11-28",
+        "2026-12-28",
+        null,
+        "Quoted rate, to be confirmed",
+        [line("Hardware kit", "5", "1850.00", sales)],
+        false,
+      );
+      const n = (
+        await admin.query(
+          "SELECT count(*) FILTER (WHERE v.status='posted')::int AS posted, count(*) FILTER (WHERE v.status='draft')::int AS drafts FROM app.invoices i JOIN app.vouchers v ON v.company_id = i.company_id AND v.id = i.voucher_id WHERE i.company_id = $1",
+          [company],
+        )
+      ).rows[0];
+      console.log(
+        `Demo invoices created for Sharma Traders: ${n.posted} posted (three sales invoices with round-offs of +0.50, -0.30 and none, and one purchase bill), ${n.drafts} draft, and a Round Off ledger.`,
+      );
+    }
   }
 } catch (error) {
   console.error(`seed-books failed: ${error.message}`);

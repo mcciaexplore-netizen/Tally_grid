@@ -51,27 +51,38 @@ const CONTROL = "h-11 sm:h-9";
  *
  * On the Ledger statement the form also carries the ledger picker: a native select with a text box that narrows its
  * options (the box has no `name`, so it is never sent).
+ *
+ * A report "as at" one date (the Balance Sheet) passes `asOn` instead of `from` / `to`: the form then has ONE date
+ * input (`asOn`) and the year select fills it with that year's last day.
  */
 export function PeriodForm({
   years,
-  from: initialFrom,
-  to: initialTo,
+  from: initialFrom = "",
+  to: initialTo = "",
+  asOn: initialAsOn,
+  hidden,
   ledgers,
   ledgerId,
 }: {
   years: YearChoice[];
-  from: string;
-  to: string;
+  from?: string;
+  to?: string;
+  /** Present only on a report as at one date: the "as at" date (use instead of `from` / `to`). */
+  asOn?: string;
+  /** Extra fields a report as at one date carries along (for example the ageing report's `kind`): sent as hidden inputs, so changing the date keeps them. */
+  hidden?: Readonly<Record<string, string>>;
   /** Present only on the Ledger statement: the ledger picker. */
   ledgers?: LedgerChoice[];
   ledgerId?: string;
 }) {
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
+  const [asOn, setAsOn] = useState(initialAsOn ?? "");
   const [ledger, setLedger] = useState(ledgerId ?? "");
   const [filter, setFilter] = useState("");
   // The select shows the year whose dates are exactly the two inputs, else "Custom dates": no extra state to drift.
   const selectedYear = years.find((y) => y.startDate === from && y.endDate === to)?.id ?? "";
+  const selectedYearEnd = years.find((y) => y.endDate === asOn)?.id ?? "";
 
   const needle = filter.trim().toLowerCase();
   const all = ledgers ?? [];
@@ -85,6 +96,52 @@ export function PeriodForm({
     event.preventDefault();
     const first = matches[0];
     if (first) setLedger(first.id);
+  }
+
+  if (initialAsOn !== undefined) {
+    return (
+      <form method="get" aria-label="Report date" className="min-w-0 space-y-3">
+        {Object.entries(hidden ?? {}).map(([name, value]) => (
+          <input key={name} type="hidden" name={name} value={value} />
+        ))}
+        <div className="grid grid-cols-2 items-end gap-x-3 gap-y-3 sm:flex sm:flex-wrap">
+          <ToolbarField id="report-year-end" label="At the end of" className="col-span-2 sm:w-80">
+            <Select
+              id="report-year-end"
+              value={selectedYearEnd}
+              onChange={(event) => {
+                const year = years.find((y) => y.id === event.target.value);
+                if (year) setAsOn(year.endDate);
+              }}
+              className={CONTROL}
+            >
+              <option value="">Custom date</option>
+              {years.map((y) => (
+                <option key={y.id} value={y.id}>
+                  {y.text}
+                </option>
+              ))}
+            </Select>
+          </ToolbarField>
+          <ToolbarField id="report-as-on" label="As at" className="sm:w-40">
+            <Input
+              id="report-as-on"
+              name="asOn"
+              type="date"
+              min="2000-01-01"
+              max="2100-12-31"
+              value={asOn}
+              onChange={(event) => setAsOn(event.target.value)}
+              required
+              className={CONTROL}
+            />
+          </ToolbarField>
+          <Button type="submit" className={`col-span-2 sm:col-span-1 ${CONTROL}`}>
+            Show report
+          </Button>
+        </div>
+      </form>
+    );
   }
 
   return (
@@ -159,7 +216,7 @@ export function PeriodForm({
             id="report-from"
             name="from"
             type="date"
-            min="1900-01-01"
+            min="2000-01-01"
             max="2100-12-31"
             value={from}
             onChange={(event) => setFrom(event.target.value)}
@@ -172,7 +229,7 @@ export function PeriodForm({
             id="report-to"
             name="to"
             type="date"
-            min="1900-01-01"
+            min="2000-01-01"
             max="2100-12-31"
             value={to}
             onChange={(event) => setTo(event.target.value)}

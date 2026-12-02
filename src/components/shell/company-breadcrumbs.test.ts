@@ -29,6 +29,32 @@ describe("companyCrumbs", () => {
     expect(crumbs("/vouchers/new").map((c) => c.label)).toEqual(["Sharma Traders", "Vouchers", "New voucher"]);
   });
 
+  it("names the invoice pages", () => {
+    expect(crumbs("/invoices").map((c) => c.label)).toEqual(["Sharma Traders", "Invoices"]);
+    expect(crumbs("/invoices/new").map((c) => c.label)).toEqual(["Sharma Traders", "Invoices", "New invoice or bill"]);
+    expect(crumbs("/invoices/settings").map((c) => c.label)).toEqual([
+      "Sharma Traders",
+      "Invoices",
+      "Invoice settings",
+    ]);
+    expect(crumbs(`/invoices/${VOUCHER}`).map((c) => c.label)).toEqual(["Sharma Traders", "Invoices", "Details"]);
+    expect(crumbs(`/invoices/${VOUCHER}/print`).map((c) => c.label)).toEqual([
+      "Sharma Traders",
+      "Invoices",
+      "Details",
+      "Print",
+    ]);
+    expect(crumbs("/reports/ageing").map((c) => c.label)).toEqual([
+      "Sharma Traders",
+      "Reports",
+      "Receivables and payables ageing",
+    ]);
+  });
+
+  it("keeps the plain Settings label outside the invoices section", () => {
+    expect(crumbs("/settings").at(-1)).toEqual({ label: "Settings" });
+  });
+
   it("falls back to a readable label for an unknown segment", () => {
     expect(crumbs("/some-new-page").at(-1)).toEqual({ label: "Some new page" });
   });

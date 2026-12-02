@@ -17,17 +17,25 @@ describe("companyDestinations", () => {
       "Accounts",
       "Parties",
       "Vouchers",
+      "Invoices",
       "Reports",
       "Audit log",
       "Settings",
       "Day Book",
       "Ledger statement",
       "Trial Balance",
+      "Profit and Loss",
+      "Balance Sheet",
+      "Receivables ageing",
+      "Payables ageing",
       "Opening balances",
       "New voucher: Payment",
       "New voucher: Receipt",
       "New voucher: Contra",
       "New voucher: Journal",
+      "New sales invoice",
+      "New purchase bill",
+      "Invoice settings",
     ]);
   });
 
@@ -44,13 +52,21 @@ describe("companyDestinations", () => {
       "Accounts",
       "Parties",
       "Vouchers",
+      "Invoices",
       "Reports",
       "Settings",
       "Day Book",
       "Ledger statement",
       "Trial Balance",
+      "Profit and Loss",
+      "Balance Sheet",
+      "Receivables ageing",
+      "Payables ageing",
       "Opening balances",
+      "Invoice settings",
     ]);
+    expect(labels).not.toContain("New sales invoice");
+    expect(labels).not.toContain("New purchase bill");
     expect(labels).not.toContain("Roles");
     expect(labels).not.toContain("Audit log");
   });
@@ -69,6 +85,27 @@ describe("companyDestinations", () => {
     expect(labelsFor(["vouchers.view"]).some((l) => l.startsWith("New voucher"))).toBe(false);
   });
 
+  it("offers invoice creation to holders of vouchers.create only", () => {
+    expect(labelsFor(SYSTEM_ROLES["Data Entry"])).toEqual(
+      expect.arrayContaining(["New sales invoice", "New purchase bill"]),
+    );
+    expect(labelsFor(SYSTEM_ROLES.Auditor)).not.toContain("New sales invoice");
+    expect(labelsFor(["vouchers.view"])).toEqual([
+      "Vouchers",
+      "Invoices",
+      "Reports",
+      "Day Book",
+      "Ledger statement",
+      "Trial Balance",
+      "Profit and Loss",
+      "Balance Sheet",
+      "Receivables ageing",
+      "Payables ageing",
+      "Opening balances",
+      "Invoice settings",
+    ]);
+  });
+
   it("shows the audit log only to audit.view and Roles only to roles.view", () => {
     expect(labelsFor(["audit.view"])).toEqual(["Audit log"]);
     expect(labelsFor(["roles.view"])).toEqual(["Roles"]);
@@ -81,6 +118,12 @@ describe("companyDestinations", () => {
     expect(byLabel.get("Members")).toBe(`/companies/${COMPANY}/members`);
     expect(byLabel.get("Trial Balance")).toBe(`/companies/${COMPANY}/reports/trial-balance`);
     expect(byLabel.get("New voucher: Contra")).toBe(`/companies/${COMPANY}/vouchers/new?type=contra`);
+    expect(byLabel.get("Invoices")).toBe(`/companies/${COMPANY}/invoices`);
+    expect(byLabel.get("New sales invoice")).toBe(`/companies/${COMPANY}/invoices/new?kind=sales`);
+    expect(byLabel.get("New purchase bill")).toBe(`/companies/${COMPANY}/invoices/new?kind=purchase`);
+    expect(byLabel.get("Invoice settings")).toBe(`/companies/${COMPANY}/invoices/settings`);
+    expect(byLabel.get("Receivables ageing")).toBe(`/companies/${COMPANY}/reports/ageing?kind=receivables`);
+    expect(byLabel.get("Payables ageing")).toBe(`/companies/${COMPANY}/reports/ageing?kind=payables`);
   });
 
   it("gives every destination a unique id and a safe internal href", () => {

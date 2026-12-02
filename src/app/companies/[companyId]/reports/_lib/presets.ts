@@ -20,7 +20,7 @@ export interface PeriodPreset extends DateRange {
 }
 
 const DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MIN_YEAR = 1900;
+const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -30,7 +30,7 @@ const daysIn = (year: number, month: number): number =>
 
 /**
  * The whole calendar month that is `offset` months from the month of `today` (0 = this month, -1 = last month), or
- * `null` when `today` is not a date or the month falls outside the supported years (1900 to 2100).
+ * `null` when `today` is not a date or the month falls outside the supported years (2000 to 2100).
  */
 export function monthRange(today: string, offset: number): DateRange | null {
   const m = DATE_SHAPE.exec(today);
@@ -70,5 +70,36 @@ export function buildPresets({
   if (thisMonth) presets.push({ id: "this-month", label: "This month", ...thisMonth });
   const lastMonth = monthRange(today, -1);
   if (lastMonth) presets.push({ id: "last-month", label: "Last month", ...lastMonth });
+  return presets;
+}
+
+export interface AsOnPreset {
+  id: "today" | "last-month-end" | "year-end";
+  label: string;
+  date: string;
+}
+
+/**
+ * Quick dates for a report "as at" one date (the Balance Sheet): today, the end of last month, and the end of the
+ * financial year that contains the date now shown (else the one that contains today, else `fallbackYear`).
+ */
+export function buildAsOnPresets({
+  today,
+  years,
+  current,
+  fallbackYear,
+}: {
+  today: string;
+  years: readonly YearRange[];
+  /** The date the report shows now (a valid date), or `null`. */
+  current: string | null;
+  fallbackYear: DateRange | null;
+}): AsOnPreset[] {
+  const presets: AsOnPreset[] = [];
+  if (DATE_SHAPE.test(today)) presets.push({ id: "today", label: "Today", date: today });
+  const lastMonth = monthRange(today, -1);
+  if (lastMonth) presets.push({ id: "last-month-end", label: "End of last month", date: lastMonth.to });
+  const year = (current ? yearContaining(years, current) : null) ?? yearContaining(years, today) ?? fallbackYear;
+  if (year) presets.push({ id: "year-end", label: "End of financial year", date: year.to });
   return presets;
 }

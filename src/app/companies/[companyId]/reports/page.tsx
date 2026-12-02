@@ -30,6 +30,26 @@ const REPORTS: readonly { path: string; title: string; description: string; icon
       "Debit and credit totals and the closing balance of every ledger, grouped, with a check that they agree.",
     icon: "chart",
   },
+  {
+    path: "/profit-loss",
+    title: "Profit and Loss",
+    description:
+      "Income and expenses by account group for a period, with the net profit or loss. A management view, not a statutory format.",
+    icon: "trending-up",
+  },
+  {
+    path: "/balance-sheet",
+    title: "Balance Sheet",
+    description:
+      "Assets, liabilities and capital as at a date, with a check that they agree. A management view, not a statutory format.",
+    icon: "landmark",
+  },
+  {
+    path: "/ageing",
+    title: "Receivables and payables ageing",
+    description: "Open customer invoices and supplier bills, grouped by how long they have been outstanding.",
+    icon: "calendar",
+  },
 ];
 
 /** `companyId` is a SELECTION HINT (TIR-002); membership, `vouchers.view` and `accounts.view` are verified in the database. */

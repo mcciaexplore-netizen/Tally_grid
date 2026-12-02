@@ -124,9 +124,23 @@ export default async function PartyPage({
           description={subtitle}
           actions={
             canViewVouchers ? (
-              <Button asChild variant="outline" className="h-11 sm:h-9">
-                <Link href={`${base}/reports/ledger?ledgerId=${party.id}`}>Full statement</Link>
-              </Button>
+              <>
+                {canCreate && party.isActive ? (
+                  <Button asChild className="h-11 sm:h-9">
+                    <Link
+                      href={`${base}/invoices/new?kind=${party.kind === "customer" ? "sales" : "purchase"}&party=${party.id}`}
+                    >
+                      {party.kind === "customer" ? "New sales invoice" : "New purchase bill"}
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button asChild variant="outline" className="h-11 sm:h-9">
+                  <Link href={`${base}/invoices?party=${party.id}`}>Invoices</Link>
+                </Button>
+                <Button asChild variant="outline" className="h-11 sm:h-9">
+                  <Link href={`${base}/reports/ledger?ledgerId=${party.id}`}>Full statement</Link>
+                </Button>
+              </>
             ) : null
           }
         />

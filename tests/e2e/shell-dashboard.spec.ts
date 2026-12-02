@@ -20,6 +20,7 @@ test.describe("desktop shell and dashboard", () => {
     for (const link of [
       "Dashboard",
       "Vouchers",
+      "Invoices",
       "Parties",
       "Accounts",
       "Reports",
@@ -64,10 +65,13 @@ test.describe("desktop shell and dashboard", () => {
     const nav = page.getByRole("navigation", { name: "Company sections" });
     await expect(nav.getByRole("link", { name: "Dashboard", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Vouchers", exact: true })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Invoices", exact: true })).toBeVisible(); // vouchers.view is enough to read them
     await expect(nav.getByRole("link", { name: "Roles", exact: true })).toHaveCount(0);
     await expect(nav.getByRole("link", { name: "Audit log", exact: true })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Quick actions" })).toBeVisible();
     await expect(page.getByRole("link", { name: "New payment" })).toHaveCount(0); // no vouchers.create
+    await expect(page.getByRole("link", { name: "New sales invoice" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "New purchase bill" })).toHaveCount(0);
   });
 });
 

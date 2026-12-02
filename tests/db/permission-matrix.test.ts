@@ -55,8 +55,11 @@ interface Subject {
   otherGroup: string;
   ledger: string;
   ledger2: string;
+  /** An active ledger marked as a customer (the party of an invoice). */
+  partyLedger: string;
   draftVoucher: string;
   postedVoucher: string;
+  draftInvoice: string;
 }
 
 /** Every write function with the permission it requires and a call that can only fail for lack of that permission. */
@@ -105,7 +108,10 @@ const WRITES: {
   {
     fn: "set_financial_year_status(unlock)",
     permission: "fy.unlock",
-    call: async (x) => ["SELECT app.set_financial_year_status($1,'open','a sufficient reason')", [x.lockedFy]],
+    call: async (x) => [
+      "SELECT app.set_financial_year_status($1,'open','a sufficient reason for the matrix test')",
+      [x.lockedFy],
+    ],
   },
   {
     fn: "create_invitation",
@@ -195,6 +201,34 @@ const WRITES: {
     call: async () => ["SELECT app.set_voucher_number_format('journal','J-',3)", []],
   },
   {
+    fn: "save_invoice_draft",
+    permission: "vouchers.create",
+    call: async (x) => [
+      "SELECT app.save_invoice_draft(NULL,'sales',$1,'2026-06-01',NULL,NULL,NULL,$2::jsonb,NULL)",
+      [
+        x.partyLedger,
+        JSON.stringify([{ description: "Matrix goods", quantity: "2", rate: "10.00", ledger_id: x.ledger2 }]),
+      ],
+    ],
+  },
+  {
+    fn: "save_invoice_draft(edit)",
+    permission: "vouchers.create",
+    call: async (x) => [
+      "SELECT app.save_invoice_draft($1,'sales',$2,'2026-06-01',NULL,NULL,NULL,$3::jsonb,NULL)",
+      [
+        x.draftInvoice,
+        x.partyLedger,
+        JSON.stringify([{ description: "Edited", quantity: "3", rate: "10.00", ledger_id: x.ledger2 }]),
+      ],
+    ],
+  },
+  {
+    fn: "set_round_off_ledger",
+    permission: "company.update",
+    call: async (x) => ["SELECT app.set_round_off_ledger($1)", [x.ledger]],
+  },
+  {
     // The company already has groups in this fixture: a holder passes the permission check and meets the emptiness rule.
     fn: "apply_starter_chart",
     permission: "accounts.manage",
@@ -247,6 +281,12 @@ async function build(s: Scenario, roleName: SystemRoleName): Promise<Subject & {
       [co, group],
     )
   ).rows[0].id as string;
+  const partyLedger = (
+    await s.c.query(
+      "INSERT INTO app.ledgers (company_id, group_id, name, party_kind) VALUES ($1,$2,'Matrix customer','customer') RETURNING id",
+      [co, group],
+    )
+  ).rows[0].id as string;
   const insertVoucher = async (status: string) => {
     const posted = status === "posted";
     const id = (
@@ -268,6 +308,22 @@ async function build(s: Scenario, roleName: SystemRoleName): Promise<Subject & {
   };
   const draftVoucher = await insertVoucher("draft");
   const postedVoucher = await insertVoucher("posted");
+  // A draft sales invoice (voucher, header, one line) and the company's Round Off setting, so the reads below have rows.
+  const draftInvoice = (
+    await s.c.query(
+      "INSERT INTO app.vouchers (company_id, voucher_type, voucher_date) VALUES ($1,'sales','2026-06-02') RETURNING id",
+      [co],
+    )
+  ).rows[0].id as string;
+  await s.c.query(
+    "INSERT INTO app.invoices (voucher_id, company_id, kind, party_ledger_id, subtotal, round_off, total) VALUES ($1,$2,'sales',$3,10.00,0.00,10.00)",
+    [draftInvoice, co, partyLedger],
+  );
+  await s.c.query(
+    "INSERT INTO app.invoice_lines (voucher_id, line_no, company_id, description, quantity, rate, amount, ledger_id) VALUES ($1,1,$2,'Seed goods',1,10.00,10.00,$3)",
+    [draftInvoice, co, ledger2],
+  );
+  await s.c.query("INSERT INTO app.invoice_settings (company_id, round_off_ledger_id) VALUES ($1,$2)", [co, ledger2]);
   await s.c.query(
     "INSERT INTO app.voucher_sequences (company_id, fy_id, voucher_type, last_number) VALUES ($1,$2,'journal',1)",
     [co, fy],
@@ -295,8 +351,10 @@ async function build(s: Scenario, roleName: SystemRoleName): Promise<Subject & {
     otherGroup,
     ledger,
     ledger2,
+    partyLedger,
     draftVoucher,
     postedVoucher,
+    draftInvoice,
     subject: subject.id,
   };
 }
@@ -335,6 +393,13 @@ describe("every system role x every protected read: visible exactly when the rol
     { what: "ledgers", permission: "accounts.view", sql: "SELECT count(*)::int AS n FROM app.ledgers" },
     { what: "vouchers", permission: "vouchers.view", sql: "SELECT count(*)::int AS n FROM app.vouchers" },
     { what: "voucher lines", permission: "vouchers.view", sql: "SELECT count(*)::int AS n FROM app.voucher_lines" },
+    { what: "invoices", permission: "vouchers.view", sql: "SELECT count(*)::int AS n FROM app.invoices" },
+    { what: "invoice lines", permission: "vouchers.view", sql: "SELECT count(*)::int AS n FROM app.invoice_lines" },
+    {
+      what: "invoice settings",
+      permission: "vouchers.view",
+      sql: "SELECT count(*)::int AS n FROM app.invoice_settings",
+    },
     {
       what: "other members' rows",
       permission: "members.view",

@@ -4,14 +4,30 @@
  * Nothing here computes or rounds an amount: amounts are decimal STRINGS everywhere (Q-006b is open), and the four
  * voucher types are structurally identical for now (no rule ties a type to a kind of ledger: CA-14 is open).
  */
+/** The types the generic entry grid can CREATE (`save_voucher_draft` refuses every other type). */
 export const VOUCHER_TYPES = ["payment", "receipt", "contra", "journal"] as const;
 export type VoucherType = (typeof VOUCHER_TYPES)[number];
 
-export const VOUCHER_TYPE_LABELS: Readonly<Record<VoucherType, string>> = {
+/**
+ * The two invoice types (Phase 3a, D-058): a sales invoice and a purchase bill are vouchers too, but they are created and
+ * edited ONLY through `app.save_invoice_draft` (module `@/modules/invoices`). Lists, details, the Day Book and numbering
+ * show them; the generic grid never creates them.
+ */
+export const INVOICE_VOUCHER_TYPES = ["sales", "purchase"] as const;
+export type InvoiceVoucherType = (typeof INVOICE_VOUCHER_TYPES)[number];
+
+/** Every type a voucher READ can return: the four creatable ones plus the two invoice types. */
+export const DISPLAY_VOUCHER_TYPES = [...VOUCHER_TYPES, ...INVOICE_VOUCHER_TYPES] as const;
+export type DisplayVoucherType = (typeof DISPLAY_VOUCHER_TYPES)[number];
+
+/** Labels for every displayable type (a `VoucherType` is also a `DisplayVoucherType`, so one table serves both). */
+export const VOUCHER_TYPE_LABELS: Readonly<Record<DisplayVoucherType, string>> = {
   payment: "Payment",
   receipt: "Receipt",
   contra: "Contra",
   journal: "Journal",
+  sales: "Sales invoice",
+  purchase: "Purchase bill",
 };
 
 export const VOUCHER_STATUSES = ["draft", "posted", "discarded"] as const;
@@ -23,8 +39,18 @@ export const VOUCHER_STATUS_LABELS: Readonly<Record<VoucherStatus, string>> = {
   discarded: "Discarded",
 };
 
+/** One of the four types the generic grid creates (NOT true for "sales" and "purchase"). */
 export function isVoucherType(value: unknown): value is VoucherType {
   return typeof value === "string" && (VOUCHER_TYPES as readonly string[]).includes(value);
+}
+
+export function isInvoiceVoucherType(value: unknown): value is InvoiceVoucherType {
+  return typeof value === "string" && (INVOICE_VOUCHER_TYPES as readonly string[]).includes(value);
+}
+
+/** Any type a stored voucher can have (the four plus the two invoice types). */
+export function isDisplayVoucherType(value: unknown): value is DisplayVoucherType {
+  return typeof value === "string" && (DISPLAY_VOUCHER_TYPES as readonly string[]).includes(value);
 }
 
 export function isVoucherStatus(value: unknown): value is VoucherStatus {
@@ -115,7 +141,7 @@ export function todayInIndia(now: Date = new Date()): string {
 }
 
 export interface NumberFormat {
-  type: VoucherType;
+  type: DisplayVoucherType;
   prefix: string;
   minDigits: number;
 }

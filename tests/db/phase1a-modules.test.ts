@@ -247,7 +247,9 @@ describe("financial years and the audit log", () => {
       ok: false,
       token: "kg_reason_required",
     });
-    expect(await setFinancialYearStatus(owner, co, created.value, "open", "Corrected an entry")).toEqual({
+    expect(
+      await setFinancialYearStatus(owner, co, created.value, "open", "Corrected an entry in the books today"),
+    ).toEqual({
       ok: true,
       value: undefined,
     });

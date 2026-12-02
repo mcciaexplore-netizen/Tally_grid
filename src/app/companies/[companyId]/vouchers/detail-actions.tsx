@@ -70,7 +70,7 @@ export function ReverseForm({
             type="date"
             required
             value={date}
-            min="1900-01-01"
+            min="2000-01-01"
             max="2100-12-31"
             aria-describedby={`${uid}-date-hint`}
             onChange={(event) => setDate(event.target.value)}

@@ -6,7 +6,7 @@ import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import {
   createReplacementDraft,
   discardDraft,
-  isVoucherType,
+  isDisplayVoucherType,
   postVoucher,
   reverseVoucher,
   saveAndPost,
@@ -136,7 +136,7 @@ export async function setNumberFormatAction(companyId: string, input: unknown): 
   const result = await setNumberFormat(user, companyId, fields);
   if (!result.ok) return failure(result);
   refresh(companyId);
-  const label = isVoucherType(fields.type) ? VOUCHER_TYPE_LABELS[fields.type] : "Voucher";
+  const label = isDisplayVoucherType(fields.type) ? VOUCHER_TYPE_LABELS[fields.type] : "Voucher";
   return {
     error: null,
     message: `${label} numbering saved. It applies to numbers given from now on; numbers already given never change.`,

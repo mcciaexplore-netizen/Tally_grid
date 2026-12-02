@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Icon } from "@/components/icons";
 import { Alert } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
 import { Money, formatInr } from "@/lib/money";
@@ -68,6 +70,13 @@ export default async function PartiesPage({
           title="Parties"
           back={{ href: `/companies/${companyId}`, label: "Back to the company" }}
           description="Your customers and suppliers: who owes you and whom you owe. A party is an ordinary ledger with a label, so nothing here changes your books."
+          actions={
+            view.permissions.includes("vouchers.view") ? (
+              <Link href={`/companies/${companyId}/invoices`} className={buttonVariants({ variant: "outline" })}>
+                Invoices and bills
+              </Link>
+            ) : null
+          }
         />
         <CompanyNav companyId={companyId} permissions={view.permissions} current="/parties" />
       </div>

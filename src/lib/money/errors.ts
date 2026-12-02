@@ -20,7 +20,9 @@ export type MoneyErrorCode =
   /** `new Money(...)` called outside the module: Money can only come from parse / arithmetic. */
   | "CONSTRUCTION_FORBIDDEN"
   /** Money was used as a JavaScript number (+m, m + 1, m < n, Number(m), valueOf ...). */
-  | "COERCION_FORBIDDEN";
+  | "COERCION_FORBIDDEN"
+  /** Whole-rupee rounding (CA-12) was asked of a negative amount: only a final invoice total is ever rounded. */
+  | "ROUNDING_NOT_ALLOWED";
 
 const MESSAGES: Record<MoneyErrorCode, string> = {
   NOT_A_STRING: "Money can only be created from a string.",
@@ -33,6 +35,7 @@ const MESSAGES: Record<MoneyErrorCode, string> = {
   CONSTRUCTION_FORBIDDEN: "Money cannot be constructed directly. Use Money.parse(...).",
   COERCION_FORBIDDEN:
     "A Money value cannot be used as a JavaScript number. Use its methods (add, sub, cmp, ...) or its string form.",
+  ROUNDING_NOT_ALLOWED: "Only a final, non-negative invoice total can be rounded to the whole rupee.",
 };
 
 export class MoneyError extends Error {

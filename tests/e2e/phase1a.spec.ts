@@ -92,7 +92,7 @@ test.describe("financial years", () => {
     await page.getByRole("button", { name: `Lock ${label}` }).click();
     await expect(years.getByText("locked", { exact: true })).toBeVisible();
 
-    await page.getByLabel(`Reason for re-opening ${label} (required)`).fill("Correcting an omitted receipt");
+    await page.getByLabel(`Reason for re-opening ${label} (required)`).fill("Correcting an omitted receipt for May");
     await page.getByRole("button", { name: `Re-open ${label}` }).click();
     await expect(years.getByText("open", { exact: true })).toBeVisible();
 

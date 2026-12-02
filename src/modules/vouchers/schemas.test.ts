@@ -30,8 +30,8 @@ function token(schema: { safeParse: (v: unknown) => { success: boolean; error?: 
 }
 
 describe("isValidIsoDate", () => {
-  it("accepts real dates between 1900 and 2100", () => {
-    for (const d of ["2026-04-01", "2028-02-29", "1900-01-01", "2100-12-31", "2000-02-29"]) {
+  it("accepts real dates between 2000 and 2100", () => {
+    for (const d of ["2026-04-01", "2028-02-29", "2000-01-01", "2100-12-31", "2000-02-29"]) {
       expect(isValidIsoDate(d)).toBe(true);
     }
   });
@@ -39,11 +39,11 @@ describe("isValidIsoDate", () => {
   it("rejects impossible, out-of-range and badly formed dates", () => {
     for (const d of [
       "2026-02-29",
-      "1900-02-29",
+      "2100-02-29",
       "2026-13-01",
       "2026-00-10",
       "2026-04-31",
-      "1899-12-31",
+      "1999-12-31",
       "2101-01-01",
       "2026-4-1",
       "",
@@ -200,6 +200,11 @@ describe("numberFormatSchema", () => {
     ]) {
       expect(token(numberFormatSchema, value)).toBe("kg_invalid_number_format");
     }
-    expect(token(numberFormatSchema, { type: "sales", prefix: "", minDigits: "3" })).toBe("kg_invalid_voucher_type");
+    // the invoice types are numbered too (Phase 3a); a type that is not a voucher type at all is refused
+    expect(numberFormatSchema.safeParse({ type: "sales", prefix: "INV-", minDigits: "3" }).success).toBe(true);
+    expect(numberFormatSchema.safeParse({ type: "purchase", prefix: "", minDigits: "1" }).success).toBe(true);
+    expect(token(numberFormatSchema, { type: "credit_note", prefix: "", minDigits: "3" })).toBe(
+      "kg_invalid_voucher_type",
+    );
   });
 });

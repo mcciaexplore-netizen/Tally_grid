@@ -32,6 +32,7 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
     label: "Daily work",
     items: [
       { path: "/vouchers", label: "Vouchers", icon: "receipt", needs: ["vouchers.view"] },
+      { path: "/invoices", label: "Invoices", icon: "file-text", needs: ["vouchers.view"] },
       { path: "/parties", label: "Parties", icon: "users", needs: ["accounts.view"] },
     ],
   },

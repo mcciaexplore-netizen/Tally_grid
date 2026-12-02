@@ -5,16 +5,21 @@ import { Breadcrumbs, type Crumb } from "@/components/ui/breadcrumbs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Names of the route segments below a company. Anything that is an id reads "Details"; the id itself is never shown. */
+/** Names of the route segments below a company. Anything that is an id reads "Details"; the id itself is never shown. Some labels depend on the segment before them (see `labelFor`). */
 const SEGMENT_LABELS: Readonly<Record<string, string>> = {
   accounts: "Accounts",
   audit: "Audit log",
+  "balance-sheet": "Balance Sheet",
   "day-book": "Day Book",
+  ageing: "Receivables and payables ageing",
   "financial-years": "Financial years",
+  invoices: "Invoices",
   ledger: "Ledger statement",
   members: "Members",
   new: "New",
   parties: "Parties",
+  print: "Print",
+  "profit-loss": "Profit and Loss",
   reports: "Reports",
   roles: "Roles",
   settings: "Settings",
@@ -25,6 +30,8 @@ const SEGMENT_LABELS: Readonly<Record<string, string>> = {
 function labelFor(segment: string, previous: string | undefined): string {
   if (UUID.test(segment)) return "Details";
   if (segment === "new" && previous === "vouchers") return "New voucher";
+  if (segment === "new" && previous === "invoices") return "New invoice or bill";
+  if (segment === "settings" && previous === "invoices") return "Invoice settings";
   const known = SEGMENT_LABELS[segment];
   if (known) return known;
   const words = segment.replace(/[-_]+/g, " ").trim();

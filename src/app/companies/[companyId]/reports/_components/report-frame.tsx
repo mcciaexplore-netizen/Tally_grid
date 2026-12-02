@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { cn } from "@/lib/utils";
 import { isReportDate, readableDate, todayInIndia, type ReportFormData } from "@/modules/reports";
 import { CompanyNav } from "../../../_components/company-nav";
-import { buildPresets } from "../_lib/presets";
+import { buildAsOnPresets, buildPresets } from "../_lib/presets";
 import { reportHref } from "../_lib/links";
 import { PeriodForm } from "./period-form";
 import { PrintButton } from "./print-button";
@@ -25,8 +25,10 @@ export function ReportFrame({
   title,
   description,
   path,
-  from,
-  to,
+  from = "",
+  to = "",
+  asOn,
+  extraParams,
   periodError,
   exportHref,
   ledger,
@@ -42,8 +44,16 @@ export function ReportFrame({
   /** This report's path under `/reports` (for example `/day-book`): the quick-period links point back at it. */
   path: string;
   /** What the period inputs show (a valid period, or what the person typed when it was invalid). */
-  from: string;
-  to: string;
+  from?: string;
+  to?: string;
+  /**
+   * A report as at ONE date (the Balance Sheet) passes this instead of `from` / `to`: the toolbar then has a single
+   * "As at" date and quick dates, and the printed header names the date.
+   */
+  asOn?: string;
+  /** Only with `asOn`: further query parameters the report keeps when its dates change (the ageing report's `kind`); they are fixed words chosen by the page, never typed text. */
+  extraParams?: Readonly<Record<string, string>>;
+  /** What is wrong with the dates the person typed (shown as an alert), else `null`. */
   periodError: string | null;
   /** Where "Export CSV" goes; `null` hides the link (no valid report to export yet). */
   exportHref: string | null;
@@ -66,15 +76,24 @@ export function ReportFrame({
       }))
     : undefined;
 
-  const validPeriod = !periodError && isReportDate(from) && isReportDate(to) ? { from, to } : null;
-  const presets = buildPresets({
-    today: todayInIndia(new Date()),
-    years: form.years.map((y) => ({ id: y.id, from: y.startDate, to: y.endDate })),
-    current: validPeriod,
-    fallbackYear: form.defaultPeriod,
-  });
-  const presetHref = (p: { from: string; to: string }) =>
-    reportHref(companyId, path, { ledgerId: ledger?.id, from: p.from, to: p.to });
+  const asOnMode = asOn !== undefined;
+  const validPeriod = !asOnMode && !periodError && isReportDate(from) && isReportDate(to) ? { from, to } : null;
+  const validAsOn = asOnMode && !periodError && isReportDate(asOn) ? asOn : null;
+  const today = todayInIndia(new Date());
+  const yearRanges = form.years.map((y) => ({ id: y.id, from: y.startDate, to: y.endDate }));
+  const quickPeriods: { id: string; label: string; href: string; active: boolean }[] = asOnMode
+    ? buildAsOnPresets({ today, years: yearRanges, current: validAsOn, fallbackYear: form.defaultPeriod }).map((p) => ({
+        id: p.id,
+        label: p.label,
+        href: reportHref(companyId, path, { ...extraParams, asOn: p.date }),
+        active: validAsOn === p.date,
+      }))
+    : buildPresets({ today, years: yearRanges, current: validPeriod, fallbackYear: form.defaultPeriod }).map((p) => ({
+        id: p.id,
+        label: p.label,
+        href: reportHref(companyId, path, { ledgerId: ledger?.id, from: p.from, to: p.to }),
+        active: validPeriod?.from === p.from && validPeriod.to === p.to,
+      }));
 
   return (
     <div className="space-y-4 print:space-y-3">
@@ -92,15 +111,18 @@ export function ReportFrame({
             {readableDate(validPeriod.from)} to {readableDate(validPeriod.to)}
           </p>
         ) : null}
+        {validAsOn ? <p className="text-sm">As at {readableDate(validAsOn)}</p> : null}
       </div>
 
       <section aria-label="Report options" className="bg-card overflow-hidden rounded-lg border print:hidden">
         <div className="space-y-3 p-3 sm:p-4">
           <PeriodForm
-            key={`${from}|${to}|${ledger?.id ?? ""}`}
+            key={`${from}|${to}|${asOn ?? ""}|${ledger?.id ?? ""}|${JSON.stringify(extraParams ?? {})}`}
             years={years}
-            from={from}
-            to={to}
+            from={asOnMode ? undefined : from}
+            to={asOnMode ? undefined : to}
+            asOn={asOn}
+            hidden={asOnMode ? extraParams : undefined}
             ledgers={ledgers}
             ledgerId={ledger?.id}
           />
@@ -111,26 +133,29 @@ export function ReportFrame({
           ) : null}
         </div>
         <div className="bg-muted/40 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-3 py-2 sm:px-4">
-          <div role="group" aria-label="Quick periods" className="flex flex-wrap items-center gap-1.5">
-            <span className="text-muted-foreground mr-1 text-xs font-medium">Quick period</span>
-            {presets.map((p) => {
-              const active = validPeriod?.from === p.from && validPeriod.to === p.to;
-              return (
-                <Link
-                  key={p.id}
-                  href={presetHref(p)}
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "focus-visible:ring-ring inline-flex h-10 items-center rounded-full border px-3 text-[13px] outline-none focus-visible:ring-2 sm:h-7",
-                    active
-                      ? "border-primary/30 bg-accent text-accent-foreground font-medium"
-                      : "bg-card text-foreground hover:bg-muted",
-                  )}
-                >
-                  {p.label}
-                </Link>
-              );
-            })}
+          <div
+            role="group"
+            aria-label={asOnMode ? "Quick dates" : "Quick periods"}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <span className="text-muted-foreground mr-1 text-xs font-medium">
+              {asOnMode ? "Quick date" : "Quick period"}
+            </span>
+            {quickPeriods.map((p) => (
+              <Link
+                key={p.id}
+                href={p.href}
+                aria-current={p.active ? "true" : undefined}
+                className={cn(
+                  "focus-visible:ring-ring inline-flex h-10 items-center rounded-full border px-3 text-[13px] outline-none focus-visible:ring-2 sm:h-7",
+                  p.active
+                    ? "border-primary/30 bg-accent text-accent-foreground font-medium"
+                    : "bg-card text-foreground hover:bg-muted",
+                )}
+              >
+                {p.label}
+              </Link>
+            ))}
           </div>
           <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
             {exportHref ? <PrintButton /> : null}

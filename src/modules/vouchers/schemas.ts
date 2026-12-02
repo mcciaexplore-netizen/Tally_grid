@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { KgToken } from "@/lib/kg-errors";
 import { Money } from "@/lib/money";
-import { VOUCHER_STATUSES, VOUCHER_TYPES } from "./model";
+import { DISPLAY_VOUCHER_TYPES, VOUCHER_STATUSES, VOUCHER_TYPES } from "./model";
 
 /**
  * Input validation for vouchers. It mirrors the database guards (which stay the authority) so a person gets the right
@@ -31,12 +31,12 @@ const daysInMonth = (year: number, month: number): number =>
       ? 30
       : 31;
 
-/** A real calendar date "YYYY-MM-DD" between 1900 and 2100 (the database range). */
+/** A real calendar date "YYYY-MM-DD" between 2000 and 2100 (the database range). */
 export function isValidIsoDate(value: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return false;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  return year >= 1900 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+  return year >= 2000 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
 }
 
 export const isoDate = z.string().refine(isValidIsoDate);
@@ -87,7 +87,8 @@ const digits = z.preprocess(
   z.number().int().min(1).max(10),
 );
 export const numberFormatSchema = z.object({
-  type: z.enum(VOUCHER_TYPES),
+  // all six types are numbered (the invoice types too: Phase 3a, AC-6); only four of them are created by the generic grid
+  type: z.enum(DISPLAY_VOUCHER_TYPES),
   prefix: z
     .string()
     .trim()

@@ -16,9 +16,13 @@
  *  - Coercion: `valueOf` and numeric/default conversion THROW, so `money + 1`, `+money`, `money < other`
  *    fail loudly instead of silently becoming a float or a concatenated string.
  *
- * DELIBERATELY ABSENT until the rounding policy (Q-006b) is approved by the owner/CA:
- * multiplication, division, percentages, allocation/splitting, rounding, tax, currency conversion.
- * A computed amount may become Money only through a future, approved rounding function.
+ * The ONE rounding rule (CA-12, owner-confirmed register of 2026-12-01; the owner chose "50 paise or more rounds up"):
+ * only the FINAL invoice total is rounded, to the whole rupee, by `roundedToWholeRupee()`: below 50 paise goes down,
+ * 50 paise or more goes up. Nothing else in the application rounds (line amounts, discounts and tax are never rounded;
+ * an amount with more than two decimals is rejected).
+ *
+ * STILL DELIBERATELY ABSENT (no approved rule): multiplication, division, percentages, allocation/splitting, tax,
+ * currency conversion.
  *
  * Not in this module (separate concerns): display formatting (./format.ts), database and Zod adapters.
  */
@@ -121,6 +125,19 @@ export class Money {
 
   abs(): Money {
     return this.#units < 0n ? Money.#make(-this.#units) : this;
+  }
+
+  /**
+   * CA-12: the final invoice total rounded to the whole rupee. Paise below 50 are dropped; 50 paise or more raise the
+   * amount to the next rupee (1,234.49 -> 1,234.00; 1,234.50 -> 1,235.00; 1,234.51 -> 1,235.00). Use it ONLY on the
+   * total of an invoice, never on a line, a discount or a tax amount. A negative amount is refused (an invoice total
+   * is never negative). A result beyond the supported range throws, it is never saturated.
+   */
+  roundedToWholeRupee(): Money {
+    if (this.#units < 0n) throw new MoneyError("ROUNDING_NOT_ALLOWED");
+    const remainder = this.#units % 100n; // BigInt minor units: exact, never a float
+    const down = this.#units - remainder;
+    return Money.#make(remainder >= 50n ? down + 100n : down);
   }
 
   // ---------------------------------------------------------------------------------------

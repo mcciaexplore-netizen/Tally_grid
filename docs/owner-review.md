@@ -52,10 +52,10 @@ Accountant and Data Entry have almost nothing yet because the accounting feature
 | Pending invitations per company | 100 | stops invitation-spam | raise for large teams |
 | Invitation lifetime | 7 days (hard cap 30) | a forgotten link should die | shorter is safer; longer is more convenient |
 | Financial-year length limit | 732 days (about 24 months) | **only a typo guard** (catches the year 2062); first years may be shorter or longer **[ACCOUNTING]** | the accountant should confirm or replace it (CA-03) |
-| Allowed date range | 1900 to 2100 | typo guard | none |
-| Re-open a locked year | needs `fy.unlock` **and** a reason of 5+ characters | accountability **[ACCOUNTING]** | who may re-open, and whether a reason is mandatory, are accountant decisions (CA-04, Q-005) |
+| Allowed date range | 2000 to 2100 (owner-confirmed register, 2026-12-01; was 1900) | typo guard | none |
+| Re-open a locked year | needs `fy.unlock` **and** a reason of 30+ characters (owner-confirmed register, 2026-12-01; was 5) | accountability **[ACCOUNTING]** | who may re-open, and whether a reason is mandatory, are accountant decisions (CA-04, Q-005) |
 | Audit viewer page size | latest 200 events | page speed | export is not built |
-| Operational-log retention | 30 days (configurable 1–3650) | applies only to technical logs, never to the audit log | set the same on the log platform |
+| Operational-log retention | 800 days (owner-confirmed register, 2026-12-01; was 30; configurable 1–3650) | applies only to technical logs, never to the audit log | set the same on the log platform |
 | Audit log retention | **forever; nothing deletes it** | your interim rule D-038 **[LEGAL]** | the real period needs a CA/lawyer (CA-01); a purge job is deliberately not written |
 | Sign-in token lifetime | the Auth service's (default 1 hour) | shorter limits what a stolen token can do **[SECURITY]** | change in the Auth project settings |
 | Users who need two-step verification | roles holding `members.manage`, `roles.manage` or `fy.unlock` | protects administrators **[SECURITY]** | widen to everyone with write access once vouchers exist |

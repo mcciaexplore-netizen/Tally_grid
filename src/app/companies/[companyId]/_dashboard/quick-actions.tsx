@@ -17,7 +17,7 @@ interface Group {
 
 /**
  * What this member may start from here, from the permissions the server loaded (a convenience: hiding a link is never
- * the security, every page and the database check again). Entering a voucher needs `vouchers.create`; money in and out
+ * the security, every page and the database check again). Entering a voucher or an invoice needs `vouchers.create`; money in and out
  * goes through the Parties screen, where a customer or supplier is picked; the reports need `vouchers.view` and
  * `accounts.view` (they show ledger names).
  */
@@ -34,6 +34,16 @@ export function quickActionGroups(companyId: string, permissions: readonly Permi
         { label: "New receipt", href: to("/vouchers/new?type=receipt"), icon: "arrow-down" },
         { label: "New contra", href: to("/vouchers/new?type=contra"), icon: "undo" },
         { label: "New journal", href: to("/vouchers/new?type=journal"), icon: "file-text" },
+      ],
+    });
+  }
+
+  if (can("vouchers.create")) {
+    groups.push({
+      title: "Invoices",
+      actions: [
+        { label: "New sales invoice", href: to("/invoices/new?kind=sales"), icon: "file-text" },
+        { label: "New purchase bill", href: to("/invoices/new?kind=purchase"), icon: "receipt" },
       ],
     });
   }
@@ -72,7 +82,7 @@ export function QuickActionsPanel({ groups }: { groups: Group[] }) {
                 <li key={a.label} className="last:odd:col-span-2 md:last:odd:col-span-1 xl:last:odd:col-span-2">
                   <Link
                     href={a.href}
-                    className="bg-card hover:bg-muted focus-visible:ring-ring flex min-h-11 items-center gap-2 rounded-md border px-3 text-[13px] font-medium whitespace-nowrap outline-none transition-colors focus-visible:ring-2 sm:min-h-9"
+                    className="bg-card hover:bg-muted focus-visible:ring-ring flex min-h-11 items-center gap-2 rounded-md border px-3 py-1.5 text-[13px] leading-4 font-medium outline-none transition-colors focus-visible:ring-2 sm:min-h-9"
                   >
                     <Icon name={a.icon} className="text-muted-foreground size-4 shrink-0" />
                     {a.label}

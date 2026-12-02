@@ -189,6 +189,6 @@ export function parseServerEnv(source: EnvSource): ServerEnv {
     SUPABASE_PUBLISHABLE_KEY,
     INVITATION_DELIVERY: INVITATION_DELIVERY ?? "disabled",
     APP_ORIGIN,
-    LOG_RETENTION_DAYS: LOG_RETENTION_DAYS === undefined ? 30 : Number.parseInt(LOG_RETENTION_DAYS, 10),
+    LOG_RETENTION_DAYS: LOG_RETENTION_DAYS === undefined ? 800 : Number.parseInt(LOG_RETENTION_DAYS, 10),
   });
 }

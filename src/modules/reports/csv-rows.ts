@@ -4,9 +4,12 @@
  * typed (narrations, ledger names, voucher numbers) is TEXT, so the formula-injection guard applies to it.
  */
 import { csvAmount, type CsvCell } from "@/lib/csv";
+import { Money } from "@/lib/money";
+import { PROFIT_LOSS_LINE_LABEL, type BalanceSheet } from "./balance-sheet";
 import type { DayBook } from "./day-book";
 import { balanceParts, voucherTypeLabel } from "./format";
 import type { LedgerStatement } from "./ledger-statement";
+import { isDebitNatural, type ProfitLoss, type StatementClass, type StatementSection } from "./profit-loss";
 import type { TrialBalance } from "./trial-balance";
 
 /** A debit or credit amount, or an empty cell for the side a line does not use (exactly one side is positive). */
@@ -108,5 +111,56 @@ export function trialBalanceCsv(tb: TrialBalance): CsvCell[][] {
     csvAmount(tb.totals.closingCredit),
     "Cr",
   ]);
+  return rows;
+}
+
+/**
+ * A natural amount (see `profit-loss.ts`) as an absolute amount and the side it really falls on, so a spreadsheet can
+ * still add the amounts and nothing needs a minus sign: income and liabilities are credit-natural, assets and
+ * expenses debit-natural, and a contra balance simply shows the other side.
+ */
+function naturalCells(amount: string, nature: StatementClass): CsvCell[] {
+  const money = Money.parse(amount);
+  return balanceCells((isDebitNatural(nature) ? money : money.neg()).toString());
+}
+
+const STATEMENT_HEADER = ["Section", "Group", "Ledger", "Amount", "Dr/Cr"];
+
+/** Ledger rows only (with their group path), no group subtotals, so the Amount column adds up to the section total. */
+function sectionRows(title: string, section: StatementSection): CsvCell[][] {
+  return section.rows
+    .filter((row) => row.kind === "ledger")
+    .map((row) => [title, row.groupPath, row.name, ...naturalCells(row.amount, section.nature)]);
+}
+
+/** A total line: the label in the first column, then the amount and the side it falls on. */
+function totalRow(label: string, cells: CsvCell[]): CsvCell[] {
+  return [label, "", "", ...cells];
+}
+
+/** A result in CREDIT terms (profit = Cr, loss = Dr): income minus expenses, or the profit and loss line. */
+function resultCells(signedProfit: string): CsvCell[] {
+  return balanceCells(Money.parse(signedProfit).neg().toString());
+}
+
+export function profitLossCsv(pl: ProfitLoss): CsvCell[][] {
+  const rows: CsvCell[][] = [STATEMENT_HEADER];
+  rows.push(...sectionRows("Income", pl.income));
+  rows.push(...sectionRows("Expenses", pl.expenses));
+  rows.push(totalRow("Total income", naturalCells(pl.income.total, "income")));
+  rows.push(totalRow("Total expenses", naturalCells(pl.expenses.total, "expense")));
+  const label = pl.result === "profit" ? "Net profit" : pl.result === "loss" ? "Net loss" : "Net profit or loss";
+  rows.push(totalRow(label, resultCells(pl.net)));
+  return rows;
+}
+
+export function balanceSheetCsv(bs: BalanceSheet): CsvCell[][] {
+  const rows: CsvCell[][] = [STATEMENT_HEADER];
+  rows.push(...sectionRows("Assets", bs.assets));
+  rows.push(...sectionRows("Liabilities and capital", bs.liabilities));
+  rows.push(["Liabilities and capital", "", PROFIT_LOSS_LINE_LABEL, ...naturalCells(bs.profitAndLoss, "liability")]);
+  rows.push(totalRow("Total assets", naturalCells(bs.assetsTotal, "asset")));
+  rows.push(totalRow("Total liabilities and capital", naturalCells(bs.liabilitiesAndCapitalTotal, "liability")));
+  rows.push(totalRow("Difference (assets less liabilities and capital; must be 0.00)", balanceCells(bs.difference)));
   return rows;
 }

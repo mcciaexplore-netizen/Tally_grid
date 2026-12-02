@@ -21,6 +21,38 @@ interface Entry {
   seed(s: Scenario, company: string, owner: string): Promise<void>;
 }
 
+/** One sales invoice (a draft voucher, its header, and optionally a line) for a company, written as the superuser. */
+async function seedInvoice(s: Scenario, co: string, label: string, withLine: boolean): Promise<void> {
+  const g = (
+    await s.c.query("INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,$2,'asset') RETURNING id", [
+      co,
+      `${label} group`,
+    ])
+  ).rows[0].id as string;
+  const l = (
+    await s.c.query(
+      "INSERT INTO app.ledgers (company_id, group_id, name, party_kind) VALUES ($1,$2,$3,'customer') RETURNING id",
+      [co, g, `${label} customer`],
+    )
+  ).rows[0].id as string;
+  const v = (
+    await s.c.query(
+      "INSERT INTO app.vouchers (company_id, voucher_type, voucher_date) VALUES ($1,'sales','2026-06-05') RETURNING id",
+      [co],
+    )
+  ).rows[0].id as string;
+  await s.c.query(
+    "INSERT INTO app.invoices (voucher_id, company_id, kind, party_ledger_id, subtotal, round_off, total) VALUES ($1,$2,'sales',$3,100.00,0.00,100.00)",
+    [v, co, l],
+  );
+  if (withLine) {
+    await s.c.query(
+      "INSERT INTO app.invoice_lines (voucher_id, line_no, company_id, description, quantity, rate, amount, ledger_id) VALUES ($1,1,$2,'Matrix goods',2,50.00,100.00,$3)",
+      [v, co, l],
+    );
+  }
+}
+
 const TENANT_TABLES: Record<string, Entry> = {
   companies: { col: "id", userScopedRows: 1, seed: async () => undefined }, // created by s.company()
   memberships: { col: "company_id", userScopedRows: 1, seed: async () => undefined }, // created by s.member()
@@ -150,6 +182,42 @@ const TENANT_TABLES: Record<string, Entry> = {
         "INSERT INTO app.voucher_number_formats (company_id, voucher_type, prefix, min_digits) VALUES ($1,'journal','J-',3)",
         [co],
       );
+    },
+  },
+  invoices: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await seedInvoice(s, co, "Matrix invoice", false);
+    },
+  },
+  invoice_lines: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      await seedInvoice(s, co, "Matrix invoice lines", true);
+    },
+  },
+  invoice_settings: {
+    col: "company_id",
+    userScopedRows: 0,
+    seed: async (s, co) => {
+      await s.admin();
+      const g = (
+        await s.c.query(
+          "INSERT INTO app.account_groups (company_id, name, nature) VALUES ($1,'Matrix settings group','expense') RETURNING id",
+          [co],
+        )
+      ).rows[0].id as string;
+      const l = (
+        await s.c.query(
+          "INSERT INTO app.ledgers (company_id, group_id, name) VALUES ($1,$2,'Matrix Round Off') RETURNING id",
+          [co, g],
+        )
+      ).rows[0].id as string;
+      await s.c.query("INSERT INTO app.invoice_settings (company_id, round_off_ledger_id) VALUES ($1,$2)", [co, l]);
     },
   },
   invitations: {

@@ -171,14 +171,14 @@ describe("dates", () => {
     expect(todayInIndia(new Date("2026-11-29T20:00:00Z"))).toBe("2026-11-30");
     expect(todayInIndia(new Date("2026-11-29T18:00:00Z"))).toBe("2026-11-29");
   });
-  it("isRealDate accepts only real calendar dates between 1900 and 2100", () => {
-    for (const ok of ["2026-04-01", "2024-02-29", "1900-01-01", "2100-12-31"]) expect(isRealDate(ok)).toBe(true);
+  it("isRealDate accepts only real calendar dates between 2000 and 2100", () => {
+    for (const ok of ["2026-04-01", "2024-02-29", "2000-01-01", "2100-12-31"]) expect(isRealDate(ok)).toBe(true);
     for (const bad of [
       "2026-02-30",
       "2025-02-29",
       "2026-13-01",
       "2026-00-10",
-      "1899-12-31",
+      "1999-12-31",
       "2101-01-01",
       "",
       "26-04-01",

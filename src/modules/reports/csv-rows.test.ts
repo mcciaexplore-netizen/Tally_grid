@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CSV_BOM, toCsv } from "@/lib/csv";
-import { dayBookCsv, ledgerStatementCsv, trialBalanceCsv } from "./csv-rows";
+import { buildBalanceSheet } from "./balance-sheet";
+import { balanceSheetCsv, dayBookCsv, ledgerStatementCsv, profitLossCsv, trialBalanceCsv } from "./csv-rows";
 import { buildDayBook, type DayBookRow } from "./day-book";
 import { buildStatement } from "./ledger-statement";
+import { buildProfitLoss } from "./profit-loss";
 import { buildTrialBalance } from "./trial-balance";
 
 const period = { from: "2026-04-01", to: "2027-03-31" };
@@ -137,5 +139,76 @@ describe("trialBalanceCsv", () => {
     expect(lines[3]).toBe("Total,,,,500.00,500.00,,");
     expect(lines[4]).toBe("Debit-side balances,,0.00,Dr,,,500.00,Dr");
     expect(lines[5]).toBe("Credit-side balances,,0.00,Cr,,,500.00,Cr");
+  });
+});
+
+describe("profitLossCsv and balanceSheetCsv", () => {
+  const groups = [
+    { id: "g-ca", parentId: null, name: "Current Assets", nature: "asset" },
+    { id: "g-bank", parentId: "g-ca", name: "Bank, main", nature: "asset" },
+    { id: "g-cap", parentId: null, name: "Capital Account", nature: "liability" },
+    { id: "g-inc", parentId: null, name: "Sales Accounts", nature: "income" },
+    { id: "g-exp", parentId: null, name: "Indirect Expenses", nature: "expense" },
+  ];
+  const posting = (
+    ledgerId: string,
+    name: string,
+    groupId: string,
+    debit: string,
+    credit: string,
+  ): Parameters<typeof buildProfitLoss>[2][number] => ({
+    ledgerId,
+    name,
+    code: null,
+    groupId,
+    isActive: true,
+    debit,
+    credit,
+    lineCount: 1,
+  });
+  const ledgers = [
+    posting("l1", "HDFC", "g-bank", "1530.00", "200.00"),
+    posting("l2", "=Owner", "g-cap", "0.00", "1000.00"),
+    posting("l3", "Sales", "g-inc", "50.00", "900.00"),
+    posting("l4", "Sales Returns", "g-inc", "20.00", "0.00"),
+    posting("l5", "Rent", "g-exp", "600.00", "0.00"),
+    posting("l6", "-Discount Received", "g-exp", "0.00", "100.00"),
+  ];
+  // Income 850.00 - 20.00 = 830.00; expenses 600.00 - 100.00 = 500.00; net profit 330.00.
+
+  it("Profit and Loss: ledger rows with group path, natural amounts with the side they fall on, then the totals", () => {
+    const lines = body(toCsv(profitLossCsv(buildProfitLoss(period, groups, ledgers))));
+    expect(lines).toEqual([
+      "Section,Group,Ledger,Amount,Dr/Cr",
+      "Income,Sales Accounts,Sales,850.00,Cr",
+      "Income,Sales Accounts,Sales Returns,20.00,Dr", // contra: a debit balance in an income group
+      "Expenses,Indirect Expenses,'-Discount Received,100.00,Cr", // contra, and a name a spreadsheet would run as a formula
+      "Expenses,Indirect Expenses,Rent,600.00,Dr",
+      "Total income,,,830.00,Cr",
+      "Total expenses,,,500.00,Dr",
+      "Net profit,,,330.00,Cr",
+    ]);
+  });
+
+  it("Profit and Loss: a loss is named a loss and falls on the debit side", () => {
+    const loss = buildProfitLoss(period, groups, [
+      posting("l3", "Sales", "g-inc", "0.00", "100.00"),
+      posting("l5", "Rent", "g-exp", "250.00", "0.00"),
+    ]);
+    const lines = body(toCsv(profitLossCsv(loss)));
+    expect(lines.at(-1)).toBe("Net loss,,,150.00,Dr");
+  });
+
+  it("Balance Sheet: assets, liabilities, the explicit profit and loss line, the totals and a zero difference", () => {
+    const lines = body(toCsv(balanceSheetCsv(buildBalanceSheet("2027-03-31", groups, ledgers))));
+    expect(lines).toEqual([
+      "Section,Group,Ledger,Amount,Dr/Cr",
+      'Assets,"Current Assets / Bank, main",HDFC,1330.00,Dr',
+      "Liabilities and capital,Capital Account,'=Owner,1000.00,Cr",
+      "Liabilities and capital,,Profit and loss account (not yet transferred to capital: year-end closing is not built),330.00,Cr",
+      "Total assets,,,1330.00,Dr",
+      "Total liabilities and capital,,,1330.00,Cr",
+      "Difference (assets less liabilities and capital; must be 0.00),,,0.00,",
+    ]);
   });
 });

@@ -57,8 +57,8 @@ describe("APP_ORIGIN: only a bare http(s) origin; https in production; never ech
 });
 
 describe("LOG_RETENTION_DAYS (D-038 rule 7): operational log retention only", () => {
-  it("defaults to 30 and accepts 1..3650", () => {
-    expect(dev({}).LOG_RETENTION_DAYS).toBe(30);
+  it("defaults to 800 (owner-confirmed CA register, 2026-12-01) and accepts 1..3650", () => {
+    expect(dev({}).LOG_RETENTION_DAYS).toBe(800);
     expect(dev({ LOG_RETENTION_DAYS: "1" }).LOG_RETENTION_DAYS).toBe(1);
     expect(dev({ LOG_RETENTION_DAYS: "3650" }).LOG_RETENTION_DAYS).toBe(3650);
   });

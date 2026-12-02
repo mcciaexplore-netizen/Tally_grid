@@ -72,7 +72,7 @@ describe("app.create_company (AC-1)", () => {
     ["fy start month 0", "Ok", 0, null, "kg_invalid_fy_start_month"],
     ["fy start month 13", "Ok", 13, null, "kg_invalid_fy_start_month"],
     ["fy start month missing", "Ok", null, null, "kg_invalid_fy_start_month"],
-    ["books begin date before 1900", "Ok", 4, "1899-12-31", "kg_invalid_books_begin_date"],
+    ["books begin date before 2000", "Ok", 4, "1999-12-31", "kg_invalid_books_begin_date"],
     ["books begin date after 2100", "Ok", 4, "2101-01-01", "kg_invalid_books_begin_date"],
   ])("validates the arguments: %s", async (_label, name, month, begin, token) => {
     await scenario(async (s) => {

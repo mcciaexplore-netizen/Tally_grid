@@ -40,6 +40,9 @@ describe("row-level security is enabled and forced on every application table", 
       "companies",
       "financial_years",
       "invitations",
+      "invoice_lines",
+      "invoice_settings",
+      "invoices",
       "ledgers",
       "memberships",
       "roles",
@@ -73,7 +76,7 @@ describe("row-level security is enabled and forced on every application table", 
     const { rows } = await admin.query<{ tablename: string; policyname: string; roles: string[] }>(
       "SELECT tablename, policyname, roles::text[] AS roles FROM pg_policies WHERE schemaname = 'app' ORDER BY 1, 2",
     );
-    expect(rows.length).toBe(57);
+    expect(rows.length).toBe(69);
     for (const r of rows) {
       const expected = /_definer(_|$)/.test(r.policyname) ? ["app_definer"] : ["app_runtime"];
       expect(r.roles, `${r.tablename}.${r.policyname}`).toEqual(expected);
@@ -115,6 +118,18 @@ describe("row-level security is enabled and forced on every application table", 
       "invitations.invitations_definer_select:SELECT",
       "invitations.invitations_definer_update:UPDATE",
       "invitations.invitations_select_company:SELECT",
+      "invoice_lines.invoice_lines_definer_delete:DELETE",
+      "invoice_lines.invoice_lines_definer_insert:INSERT",
+      "invoice_lines.invoice_lines_definer_select:SELECT",
+      "invoice_lines.invoice_lines_select_company:SELECT",
+      "invoice_settings.invoice_settings_definer_insert:INSERT",
+      "invoice_settings.invoice_settings_definer_select:SELECT",
+      "invoice_settings.invoice_settings_definer_update:UPDATE",
+      "invoice_settings.invoice_settings_select_company:SELECT",
+      "invoices.invoices_definer_insert:INSERT",
+      "invoices.invoices_definer_select:SELECT",
+      "invoices.invoices_definer_update:UPDATE",
+      "invoices.invoices_select_company:SELECT",
       "ledgers.ledgers_definer_insert:INSERT",
       "ledgers.ledgers_definer_select:SELECT",
       "ledgers.ledgers_definer_update:UPDATE",

@@ -2,6 +2,7 @@ import "server-only";
 import type { VerifiedUser } from "@/lib/auth/verified-user.server";
 import type { Permission } from "@/lib/permissions";
 import { readInCompany, type CompanyContext } from "@/lib/tenant.server";
+import { buildBalanceSheet, type BalanceSheet } from "./balance-sheet";
 import { buildDayBook, type DayBook, type DayBookRow, type DayBookSummary } from "./day-book";
 import { buildStatement, type LedgerStatement, type StatementLedger, type StatementRow } from "./ledger-statement";
 import {
@@ -13,9 +14,26 @@ import {
   type Period,
   type ReportYear,
 } from "./period";
+import { buildProfitLoss, type LedgerPostings, type ProfitLoss } from "./profit-loss";
 import { buildTrialBalance, type TbGroup, type TbLedgerSums, type TrialBalance } from "./trial-balance";
 
-export { dayBookCsv, ledgerStatementCsv, trialBalanceCsv } from "./csv-rows";
+export { balanceSheetCsv, dayBookCsv, ledgerStatementCsv, profitLossCsv, trialBalanceCsv } from "./csv-rows";
+export {
+  AS_ON_MESSAGE,
+  PROFIT_LOSS_LINE_LABEL,
+  readAsOnParam,
+  type AsOnParam,
+  type BalanceSheet,
+} from "./balance-sheet";
+export {
+  contraSide,
+  isDebitNatural,
+  type LedgerPostings,
+  type ProfitLoss,
+  type SectionRow,
+  type StatementClass,
+  type StatementSection,
+} from "./profit-loss";
 export type { DayBook, DayBookLine, DayBookVoucher } from "./day-book";
 export {
   balanceParts,
@@ -46,7 +64,8 @@ export {
 export type { TbNature, TrialBalance, TrialBalanceRow, TrialBalanceTotals } from "./trial-balance";
 
 /**
- * Reports (Phase 2 start): Day Book, Ledger statement and Trial Balance. READ-ONLY, and every query reads POSTED
+ * Reports (Phase 2 start): Day Book, Ledger statement and Trial Balance, then the Profit and Loss and the Balance
+ * Sheet (management views by account-group class, D-058). READ-ONLY, and every query reads POSTED
  * vouchers only (`status = 'posted'`): drafts and discarded vouchers never reach a report (INV-02, INV-09). A voucher
  * that was reversed and its reversal are both posted and net to zero, so reports simply include both.
  *
@@ -264,5 +283,78 @@ export async function getTrialBalance(
        WHERE l.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${period.to}::date
        GROUP BY lg.id, lg.name, lg.code, lg.group_id, lg.is_active`;
     return buildTrialBalance(period, groups, ledgers);
+  });
+}
+
+/**
+ * Profit and Loss for a period: income and expense ledgers with POSTED lines dated inside the period, nested under the
+ * group tree, with the net profit or loss. A management view by class, not a statutory format; no stock; no year-end
+ * closing (Q-005). Same permissions as the Trial Balance; `null` = not found or not allowed (SD-12).
+ */
+export async function getProfitAndLoss(
+  user: VerifiedUser,
+  companyIdHint: string,
+  input: { from: unknown; to: unknown },
+): Promise<ProfitLoss | null> {
+  const period = parsePeriod(input);
+  if (!period) return null;
+  return inReports(user, companyIdHint, async ({ tx }) => {
+    const groups = await tx.$queryRaw<TbGroup[]>`
+      SELECT id::text AS id, parent_id::text AS "parentId", name, nature
+        FROM app.account_groups
+       WHERE company_id = app.current_company_id() AND nature IN ('income', 'expense')
+       ORDER BY lower(name), id`;
+    const ledgers = await tx.$queryRaw<LedgerPostings[]>`
+      SELECT lg.id::text AS "ledgerId", lg.name, lg.code, lg.group_id::text AS "groupId", lg.is_active AS "isActive",
+             coalesce(sum(l.debit::numeric), 0)::numeric(18,2)::text AS debit,
+             coalesce(sum(l.credit::numeric), 0)::numeric(18,2)::text AS credit,
+             count(*)::int AS "lineCount"
+        FROM app.voucher_lines l
+        JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
+        JOIN app.ledgers lg ON lg.company_id = l.company_id AND lg.id = l.ledger_id
+        JOIN app.account_groups g ON g.company_id = lg.company_id AND g.id = lg.group_id
+       WHERE l.company_id = app.current_company_id() AND v.status = 'posted'
+         AND v.voucher_date BETWEEN ${period.from}::date AND ${period.to}::date
+         AND g.nature IN ('income', 'expense')
+       GROUP BY lg.id, lg.name, lg.code, lg.group_id, lg.is_active`;
+    return buildProfitLoss(period, groups, ledgers);
+  });
+}
+
+/**
+ * Balance Sheet as at a date: every POSTED voucher dated up to and including `asOn` (all financial years; opening
+ * balances are ordinary posted journals). Assets, liabilities and capital as the group tree plus ONE line for the
+ * cumulative profit or loss, because year-end closing is not built (Q-005); Assets = Liabilities and capital is
+ * checked. A management view by class, not a statutory format; no stock. `asOn` is untrusted: anything that is not a
+ * real date between 2000 and 2100 gives `null`.
+ */
+export async function getBalanceSheet(
+  user: VerifiedUser,
+  companyIdHint: string,
+  input: { asOn: unknown },
+): Promise<BalanceSheet | null> {
+  const parsed = parsePeriod({ from: MIN_REPORT_DATE, to: input.asOn });
+  if (!parsed) return null;
+  const asOn = parsed.to;
+  return inReports(user, companyIdHint, async ({ tx }) => {
+    const groups = await tx.$queryRaw<TbGroup[]>`
+      SELECT id::text AS id, parent_id::text AS "parentId", name, nature
+        FROM app.account_groups WHERE company_id = app.current_company_id()
+       ORDER BY lower(name), id`;
+    const ledgers = await tx.$queryRaw<LedgerPostings[]>`
+      SELECT lg.id::text AS "ledgerId", lg.name, lg.code, lg.group_id::text AS "groupId", lg.is_active AS "isActive",
+             coalesce(sum(l.debit::numeric), 0)::numeric(18,2)::text AS debit,
+             coalesce(sum(l.credit::numeric), 0)::numeric(18,2)::text AS credit,
+             count(*)::int AS "lineCount"
+        FROM app.voucher_lines l
+        JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
+        JOIN app.ledgers lg ON lg.company_id = l.company_id AND lg.id = l.ledger_id
+       WHERE l.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${asOn}::date
+       GROUP BY lg.id, lg.name, lg.code, lg.group_id, lg.is_active`;
+    const [first] = await tx.$queryRaw<{ firstPostingDate: string | null }[]>`
+      SELECT min(v.voucher_date)::text AS "firstPostingDate"
+        FROM app.vouchers v
+       WHERE v.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${asOn}::date`;
+    return buildBalanceSheet(asOn, groups, ledgers, first?.firstPostingDate ?? null);
   });
 }

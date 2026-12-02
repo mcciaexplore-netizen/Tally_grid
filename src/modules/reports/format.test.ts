@@ -36,12 +36,14 @@ describe("balances: positive = debit, negative = credit", () => {
 });
 
 describe("voucherTypeLabel", () => {
-  it("names the four types and passes an unknown word through unchanged", () => {
+  it("names the six types and passes an unknown word through unchanged", () => {
     expect(voucherTypeLabel("payment")).toBe("Payment");
     expect(voucherTypeLabel("receipt")).toBe("Receipt");
     expect(voucherTypeLabel("contra")).toBe("Contra");
     expect(voucherTypeLabel("journal")).toBe("Journal");
-    expect(voucherTypeLabel("sales")).toBe("sales");
+    expect(voucherTypeLabel("sales")).toBe("Sales invoice");
+    expect(voucherTypeLabel("purchase")).toBe("Purchase bill");
+    expect(voucherTypeLabel("credit_note")).toBe("credit_note");
     expect(voucherTypeLabel("constructor")).toBe("constructor");
   });
 });

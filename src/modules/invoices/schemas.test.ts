@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+import { KG_MESSAGES } from "@/lib/kg-errors";
+import {
+  createRoundOffSchema,
+  escapeLike,
+  invoiceListQuerySchema,
+  likePattern,
+  parseInvoiceListQuery,
+  roundOffLedgerSchema,
+  saveInvoiceSchema,
+  tokenForInvalid,
+} from "./schemas";
+
+const LEDGER = "8d4d2c1e-5f64-4a39-9b43-0a3a8f0f1c11";
+const PARTY = "1b7a9a52-3d3b-4f0e-8d0e-4c8f1d8f6a22";
+const line = { description: "Widget", quantity: "3", rate: "33.33", ledgerId: LEDGER };
+const good = { id: "", kind: "sales", partyId: PARTY, date: "2026-06-15", lines: [line] };
+
+const token = (input: unknown) => {
+  const r = saveInvoiceSchema.safeParse(input);
+  return r.success ? "OK" : tokenForInvalid(r.error);
+};
+
+describe("saveInvoiceSchema", () => {
+  it("accepts a valid invoice and normalises optional fields to null and text to trimmed", () => {
+    const parsed = saveInvoiceSchema.parse({
+      ...good,
+      dueDate: "",
+      partyReference: "   ",
+      notes: "  hello  ",
+      idempotencyKey: "",
+      lines: [{ ...line, description: "  Widget  ", quantity: " 3 ", rate: " 33.33 " }],
+    });
+    expect(parsed).toEqual({
+      id: null,
+      kind: "sales",
+      partyId: PARTY,
+      date: "2026-06-15",
+      dueDate: null,
+      partyReference: null,
+      notes: "hello",
+      lines: [{ description: "Widget", quantity: "3", rate: "33.33", ledgerId: LEDGER }],
+      idempotencyKey: null,
+    });
+    expect(token({ ...good, kind: "purchase", dueDate: "2026-06-15", partyReference: "R".repeat(60) })).toBe("OK");
+  });
+
+  it.each([
+    ["an unknown kind", { kind: "payment" }, "kg_invalid_invoice_kind"],
+    ["a malformed party id", { partyId: "nope" }, "kg_invalid_party"],
+    ["an invalid date", { date: "2026-02-30" }, "kg_invalid_date"],
+    ["a date before 2000", { date: "1999-12-31" }, "kg_invalid_date"],
+    ["a due date before the invoice date", { dueDate: "2026-06-14" }, "kg_invalid_due_date"],
+    ["an invalid due date", { dueDate: "tomorrow" }, "kg_invalid_due_date"],
+    ["a reference over 60", { partyReference: "R".repeat(61) }, "kg_invalid_reference"],
+    ["a reference with a control character", { partyReference: "a\tb" }, "kg_invalid_reference"],
+    ["notes over 500", { notes: "n".repeat(501) }, "kg_invalid_notes"],
+    ["a bad idempotency key", { idempotencyKey: "short" }, "kg_invalid_argument"],
+    ["a malformed invoice id", { id: "x" }, "kg_not_found"],
+    ["no lines", { lines: [] }, "kg_invalid_invoice_lines"],
+    ["101 lines", { lines: Array.from({ length: 101 }, () => line) }, "kg_invalid_invoice_lines"],
+  ])("refuses %s with a fixed token", (_name, patch, expected) => {
+    expect(token({ ...good, ...patch })).toBe(expected);
+  });
+
+  it.each([
+    ["no description", { description: "" }, "kg_invalid_line_description"],
+    ["a description over 200", { description: "d".repeat(201) }, "kg_invalid_line_description"],
+    ["a description with a newline", { description: "a\nb" }, "kg_invalid_line_description"],
+    ["a malformed ledger", { ledgerId: "x" }, "kg_invalid_invoice_lines"],
+    ["an empty quantity", { quantity: "" }, "kg_invalid_quantity"],
+    ["a zero quantity", { quantity: "0" }, "kg_invalid_quantity"],
+    ["four decimals in the quantity", { quantity: "1.0001" }, "kg_invalid_quantity"],
+    ["an empty rate", { rate: "" }, "kg_invalid_rate"],
+    ["a negative rate", { rate: "-1" }, "kg_invalid_rate"],
+    ["three decimals in the rate", { rate: "1.005" }, "kg_invalid_rate"],
+    ["an inexact product (0.5 x 33.33)", { quantity: "0.5" }, "kg_line_amount_inexact"],
+    ["a zero amount (a zero rate)", { rate: "0" }, "kg_line_amount_zero"],
+    ["an amount beyond the range", { quantity: "999999999999", rate: "9999999999999999.99" }, "kg_invalid_amount"],
+  ])("refuses a line with %s with a fixed token", (_name, patch, expected) => {
+    expect(token({ ...good, lines: [{ ...line, ...patch }] })).toBe(expected);
+  });
+
+  it("a number instead of a string is refused with the field's own token (never coerced)", () => {
+    expect(token({ ...good, lines: [line, { ...line, quantity: 2 }] })).toBe("kg_invalid_quantity");
+    expect(token({ ...good, lines: [{ ...line, rate: 10 }] })).toBe("kg_invalid_rate");
+  });
+
+  it("every token the schema can produce has a fixed user-facing message", () => {
+    for (const t of [
+      "kg_invalid_invoice_kind",
+      "kg_invalid_party",
+      "kg_invalid_date",
+      "kg_invalid_due_date",
+      "kg_invalid_reference",
+      "kg_invalid_notes",
+      "kg_invalid_invoice_lines",
+      "kg_invalid_line_description",
+      "kg_invalid_quantity",
+      "kg_invalid_rate",
+      "kg_line_amount_inexact",
+      "kg_line_amount_zero",
+      "kg_invalid_amount",
+    ]) {
+      expect(Object.hasOwn(KG_MESSAGES, t), t).toBe(true);
+    }
+  });
+});
+
+describe("the small schemas", () => {
+  it("the Round Off setting and the one-click creation take only ids of rows the person picked", () => {
+    expect(roundOffLedgerSchema.safeParse({ ledgerId: LEDGER }).success).toBe(true);
+    expect(roundOffLedgerSchema.safeParse({ ledgerId: "x" }).success).toBe(false);
+    expect(createRoundOffSchema.safeParse({ groupId: LEDGER }).success).toBe(true);
+    expect(createRoundOffSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("the invoice list query is tolerant: bad values are ignored, never an error", () => {
+  const defaults = {
+    kind: null,
+    status: null,
+    party: null,
+    from: null,
+    to: null,
+    q: null,
+    sort: "date",
+    dir: "desc",
+    page: 1,
+    size: 50,
+  };
+
+  it("has defaults and reads valid values", () => {
+    expect(parseInvoiceListQuery({})).toEqual(defaults);
+    expect(
+      parseInvoiceListQuery({
+        kind: "purchase",
+        status: "posted",
+        party: PARTY,
+        from: "2026-04-01",
+        to: "2027-03-31",
+        q: "  acme   ltd ",
+        sort: "total",
+        dir: "asc",
+        page: "3",
+        size: "25",
+      }),
+    ).toEqual({
+      kind: "purchase",
+      status: "posted",
+      party: PARTY,
+      from: "2026-04-01",
+      to: "2027-03-31",
+      q: "acme ltd",
+      sort: "total",
+      dir: "asc",
+      page: 3,
+      size: 25,
+    });
+  });
+
+  it("ignores every value that is not valid, and never throws", () => {
+    expect(
+      parseInvoiceListQuery({
+        kind: "payment",
+        status: "all",
+        party: "not-a-uuid",
+        from: "2026-02-30",
+        to: "yesterday",
+        q: "   ",
+        sort: "total; DROP TABLE app.invoices",
+        dir: "sideways",
+        page: "-4",
+        size: "1000",
+      }),
+    ).toEqual(defaults);
+    for (const junk of [undefined, null, 5, {}, [], [[]], Symbol.for("x")]) {
+      expect(() =>
+        invoiceListQuerySchema.parse({ kind: junk, page: junk, q: junk, sort: junk, party: junk }),
+      ).not.toThrow();
+    }
+    expect(parseInvoiceListQuery({ kind: ["sales", "purchase"], q: ["a", "b"] })).toMatchObject({
+      kind: "sales",
+      q: "a",
+    });
+  });
+
+  it("escapes LIKE wildcards so typed text is matched literally", () => {
+    expect(escapeLike("50%_off!")).toBe("50!%!_off!!");
+    expect(likePattern("a_b")).toBe("%a!_b%");
+    expect(likePattern("")).toBeNull();
+    expect(likePattern(null)).toBeNull();
+  });
+});

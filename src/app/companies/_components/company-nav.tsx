@@ -16,6 +16,7 @@ export const SECTIONS: { href: string; label: string; needs: Permission }[] = [
   { href: "/accounts", label: "Accounts", needs: "accounts.view" },
   { href: "/parties", label: "Parties", needs: "accounts.view" },
   { href: "/vouchers", label: "Vouchers", needs: "vouchers.view" },
+  { href: "/invoices", label: "Invoices", needs: "vouchers.view" },
   { href: "/reports", label: "Reports", needs: "vouchers.view" },
   { href: "/audit", label: "Audit log", needs: "audit.view" },
   { href: "/settings", label: "Settings", needs: "company.view" },
@@ -30,7 +31,16 @@ export function CompanyNav(props: {
   companyId: string;
   permissions: readonly Permission[];
   current:
-    "" | "/members" | "/roles" | "/financial-years" | "/accounts" | "/parties" | "/vouchers" | "/reports" | "/audit";
+    | ""
+    | "/members"
+    | "/roles"
+    | "/financial-years"
+    | "/accounts"
+    | "/parties"
+    | "/vouchers"
+    | "/invoices"
+    | "/reports"
+    | "/audit";
 }) {
   void props;
   return null;

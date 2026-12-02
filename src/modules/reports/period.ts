@@ -11,7 +11,7 @@ export interface Period {
   to: string;
 }
 
-export const MIN_REPORT_DATE = "1900-01-01";
+export const MIN_REPORT_DATE = "2000-01-01";
 export const MAX_REPORT_DATE = "2100-12-31";
 
 const DATE_SHAPE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -20,7 +20,7 @@ const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) |
 const daysIn = (year: number, month: number): number =>
   month === 2 ? (isLeap(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
 
-/** A real calendar date in `YYYY-MM-DD` form between 1900 and 2100 (the same bounds the database enforces). */
+/** A real calendar date in `YYYY-MM-DD` form between 2000 and 2100 (the same bounds the database enforces). */
 export function isReportDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const m = DATE_SHAPE.exec(value);
@@ -28,7 +28,7 @@ export function isReportDate(value: unknown): value is string {
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  return year >= 1900 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= daysIn(year, month);
+  return year >= 2000 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= daysIn(year, month);
 }
 
 const reportDate = z.string().refine(isReportDate);
@@ -50,7 +50,7 @@ export type PeriodParams = { kind: "none" } | { kind: "ok"; period: Period } | {
 
 export const PERIOD_MESSAGES = {
   both: "Enter both a first and a last date.",
-  invalid: "Enter real dates between 1900 and 2100, with the first date not after the last.",
+  invalid: "Enter real dates between 2000 and 2100, with the first date not after the last.",
 } as const;
 
 /** Reads `from` and `to` from a Next.js `searchParams` object. A repeated or empty-but-present value is invalid. */

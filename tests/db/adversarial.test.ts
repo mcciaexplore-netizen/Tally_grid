@@ -191,7 +191,7 @@ describe("2. WHAT IS STILL IMPOSSIBLE with arbitrary SQL as app_runtime (the rea
       const [r] = await s.q<{ bypass: boolean; policies: number }>(
         "SELECT (SELECT rolbypassrls FROM pg_roles WHERE rolname = 'app_runtime') AS bypass, (SELECT count(*)::int FROM pg_policies WHERE schemaname = 'app') AS policies",
       );
-      expect(r).toEqual({ bypass: false, policies: 57 });
+      expect(r).toEqual({ bypass: false, policies: 69 });
       // (SET ROLE is covered on a REAL app_runtime connection below: from a superuser session it would be allowed)
     });
   });
@@ -213,9 +213,11 @@ describe("2. WHAT IS STILL IMPOSSIBLE with arbitrary SQL as app_runtime (the rea
         "kg_forbidden",
       ); // demote an Owner
       expect(await s.kg("SELECT app.set_member_status($1,'suspended')", [w.owner.id])).toBe("kg_forbidden");
-      expect(await s.kg("SELECT app.set_financial_year_status(gen_random_uuid(),'open','a long enough reason')")).toBe(
-        "kg_forbidden",
-      );
+      expect(
+        await s.kg(
+          "SELECT app.set_financial_year_status(gen_random_uuid(),'open','a long enough reason for the test run')",
+        ),
+      ).toBe("kg_forbidden");
     });
   });
 

@@ -34,6 +34,9 @@ export const VOUCHER_TYPE_NAMES: Readonly<Record<string, string>> = {
   payment: "Payment",
   contra: "Contra",
   journal: "Journal",
+  // Phase 3a: a party's postings now include its invoices and bills (display only)
+  sales: "Sales invoice",
+  purchase: "Purchase bill",
 };
 
 export function isDirection(value: unknown): value is MoneyDirection {
@@ -180,14 +183,14 @@ export function todayInIndia(now: Date = new Date()): string {
   }).format(now);
 }
 
-/** A real calendar date written "YYYY-MM-DD", between 1900 and 2100 (the database range). */
+/** A real calendar date written "YYYY-MM-DD", between 2000 and 2100 (the database range). */
 export function isRealDate(text: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (!m) return false;
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return day <= daysInMonth;
 }

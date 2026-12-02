@@ -27,7 +27,7 @@ describe("parseServerEnv", () => {
       SUPABASE_PUBLISHABLE_KEY: undefined,
       INVITATION_DELIVERY: "disabled", // safe default: nothing is sent (D-039)
       APP_ORIGIN: undefined,
-      LOG_RETENTION_DAYS: 30,
+      LOG_RETENTION_DAYS: 800,
     });
     expect(Object.isFrozen(env)).toBe(true);
   });

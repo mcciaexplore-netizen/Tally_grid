@@ -21,18 +21,19 @@ const year = (id: string, label: string, startDate: string, endDate: string): Re
 });
 
 describe("isReportDate", () => {
-  it.each(["2026-04-01", "1900-01-01", "2100-12-31", "2024-02-29", "2000-02-29", "2026-12-31"])("accepts %s", (d) => {
+  it.each(["2026-04-01", "2000-01-01", "2100-12-31", "2024-02-29", "2000-02-29", "2026-12-31"])("accepts %s", (d) => {
     expect(isReportDate(d)).toBe(true);
   });
 
   it.each([
     "2026-02-29", // not a leap year
-    "1900-02-29", // 1900 is not a leap year
+    "2100-02-29", // 2100 is not a leap year
     "2026-13-01",
     "2026-00-10",
     "2026-04-31",
     "2026-04-00",
-    "1899-12-31",
+    "1999-12-31", // the lower bound is 2000-01-01
+    "1900-01-01",
     "2101-01-01",
     "26-04-01",
     "2026-4-1",

@@ -159,7 +159,9 @@ describe("drafts (editable, invisible to the books)", () => {
       const ok = [dr(b.rent, "7"), dr(b.rent, "0.5"), dr(b.rent, "10.50"), cr(b.cash, "18.00")];
       expect(await s.kg(SAVE, [null, "journal", "2026-06-15", null, JSON.stringify(ok), null])).toBe("OK");
       expect(await s.kg(SAVE, [null, "sales", "2026-06-15", null, "[]", null])).toBe("kg_invalid_voucher_type");
-      expect(await s.kg(SAVE, [null, "payment", "1899-12-31", null, "[]", null])).toBe("kg_invalid_date");
+      expect(await s.kg(SAVE, [null, "payment", "1999-12-31", null, "[]", null])).toBe("kg_invalid_date"); // bounds: 2000-2100
+      expect(await s.kg(SAVE, [null, "payment", "2101-01-01", null, "[]", null])).toBe("kg_invalid_date");
+      expect(await s.kg(SAVE, [null, "journal", "2000-01-01", null, JSON.stringify(ok), null])).toBe("OK"); // the lower bound itself
       expect(await s.kg(SAVE, [null, "payment", null, null, "[]", null])).toBe("kg_invalid_date");
       expect(await s.kg(SAVE, [null, "payment", "2026-06-15", "x".repeat(501), "[]", null])).toBe(
         "kg_invalid_narration",
@@ -272,7 +274,7 @@ describe("posting (INV-01, INV-08) and numbering (provisional, Q-008)", () => {
       const d = await draft(s, b);
       await s.one("SELECT app.set_financial_year_status($1,'locked',NULL)", [b.fy]);
       expect(await s.kg(POST, [d])).toBe("kg_fy_locked");
-      await s.one("SELECT app.set_financial_year_status($1,'open','reopened for the test')", [b.fy]);
+      await s.one("SELECT app.set_financial_year_status($1,'open','reopened for the test of posting again')", [b.fy]);
       expect((await s.one<{ n: string }>(POST, [d])).n).toBe("1");
     });
   });
@@ -299,7 +301,11 @@ describe("posting (INV-01, INV-08) and numbering (provisional, Q-008)", () => {
         "kg_invalid_number_format",
       );
       expect(await s.kg("SELECT app.set_voucher_number_format('payment','',11)")).toBe("kg_invalid_number_format");
-      expect(await s.kg("SELECT app.set_voucher_number_format('sales','',1)")).toBe("kg_invalid_voucher_type");
+      // the two invoice types are numbered like the others (Phase 3a); anything else is not a voucher type
+      expect(await s.kg("SELECT app.set_voucher_number_format('sales','',1)")).toBe("OK");
+      expect(await s.kg("SELECT app.set_voucher_number_format('purchase','',1)")).toBe("OK");
+      expect(await s.kg("SELECT app.set_voucher_number_format('credit_note','',1)")).toBe("kg_invalid_voucher_type");
+      expect(await s.kg("SELECT app.set_voucher_number_format(NULL,'',1)")).toBe("kg_invalid_voucher_type");
       const accountant = await s.user("acc");
       await s.member(b.company, accountant.id, "Accountant");
       await s.as(accountant.id, b.company);
@@ -309,6 +315,30 @@ describe("posting (INV-01, INV-08) and numbering (provisional, Q-008)", () => {
 });
 
 describe("immutability (INV-03): nobody can change or remove a posted voucher or its lines", () => {
+  it("CA-07: a voucher number is never reassigned: the counter only moves up by one, the number cannot be duplicated, even for a superuser", async () => {
+    await scenario(async (s) => {
+      const b = await books(s);
+      const first = await draft(s, b);
+      const second = await draft(s, b);
+      const n1 = (await s.one<{ n: string }>(POST, [first])).n;
+      const n2 = (await s.one<{ n: string }>(POST, [second])).n;
+      expect(n1).not.toBe(n2); // two vouchers of one type and year never share a number
+      await s.admin({ triggers: true });
+      const counter = "UPDATE app.voucher_sequences SET last_number = $2 WHERE company_id = $1";
+      expect(await s.kg(counter, [b.company, 1])).toBe("kg_number_never_reused"); // lowering it would reissue a number
+      expect(await s.kg(counter, [b.company, 2])).toBe("kg_number_never_reused"); // no change at all is not a step either
+      expect(await s.kg(counter, [b.company, 9])).toBe("kg_number_never_reused"); // and no gaps
+      expect(
+        await s.kg("UPDATE app.voucher_sequences SET voucher_type = 'payment' WHERE company_id = $1", [b.company]),
+      ).toBe("kg_number_never_reused"); // the counter cannot be re-pointed at another series
+      // a duplicate number in the same company, year and type is refused by the unique index
+      expect(await s.kg("UPDATE app.vouchers SET number = $2 WHERE id = $1", [second, n1])).not.toBe("OK"); // (immutability trigger and unique index both stand in the way)
+      // the legitimate path still works: the next posting takes counter + 1
+      const third = await draft(s, b);
+      expect((await s.one<{ n: string }>(POST, [third])).n).not.toBe(n2);
+    });
+  });
+
   it("even a superuser with triggers on cannot update, delete or add to a posted voucher; drafts cannot be deleted either", async () => {
     await scenario(async (s) => {
       const b = await books(s);

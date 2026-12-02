@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   clampListLimit,
+  DISPLAY_VOUCHER_TYPES,
+  INVOICE_VOUCHER_TYPES,
+  isDisplayVoucherType,
+  isInvoiceVoucherType,
   isVoucherNotice,
   isVoucherStatus,
   isVoucherType,
@@ -24,6 +28,20 @@ describe("voucher vocabulary", () => {
     for (const bad of ["Payment", "sales", "", null, undefined, 3, "payment "]) expect(isVoucherType(bad)).toBe(false);
     for (const s of ["draft", "posted", "discarded"]) expect(isVoucherStatus(s)).toBe(true);
     for (const bad of ["all", "Posted", "", null]) expect(isVoucherStatus(bad)).toBe(false);
+  });
+
+  it("the generic grid still creates only four types; the invoice types are display-only (Phase 3a)", () => {
+    expect(INVOICE_VOUCHER_TYPES).toEqual(["sales", "purchase"]);
+    expect(DISPLAY_VOUCHER_TYPES).toEqual(["payment", "receipt", "contra", "journal", "sales", "purchase"]);
+    for (const t of DISPLAY_VOUCHER_TYPES) expect(isDisplayVoucherType(t)).toBe(true);
+    for (const t of INVOICE_VOUCHER_TYPES) {
+      expect(isInvoiceVoucherType(t)).toBe(true);
+      expect(isVoucherType(t)).toBe(false); // creatable only through the invoice functions
+    }
+    for (const t of VOUCHER_TYPES) expect(isInvoiceVoucherType(t)).toBe(false);
+    for (const bad of ["Sales", "credit_note", "", null, undefined, 3]) expect(isDisplayVoucherType(bad)).toBe(false);
+    expect(VOUCHER_TYPE_LABELS.sales).toBe("Sales invoice");
+    expect(VOUCHER_TYPE_LABELS.purchase).toBe("Purchase bill");
   });
 
   it("only recognises its fixed notices", () => {
