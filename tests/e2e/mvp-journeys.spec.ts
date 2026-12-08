@@ -10,7 +10,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
-import { initDemo, newUser, signInWith, watchForProblems } from "./support/helpers";
+import { createCompanyAs, initDemo, newUser, signInWith, watchForProblems } from "./support/helpers";
 import { passMfaIfAsked } from "./support/mfa";
 
 test.beforeAll(initDemo);
@@ -124,18 +124,6 @@ async function csvOf(page: Page, href: string): Promise<string[][]> {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // page helpers (the same selectors the other journeys use)
-
-async function createCompanyAs(page: Page, name: string, email: string): Promise<string> {
-  await page.getByRole("link", { name: "New company" }).first().click();
-  await page.getByLabel("Company name").fill(name);
-  await page.getByRole("button", { name: "Create company" }).click();
-  await page.waitForURL(
-    (u) => new RegExp(`^/companies/${UUID}$`).test(u.pathname) || u.pathname.startsWith("/account/mfa"),
-  );
-  await passMfaIfAsked(page, email);
-  await expect(page).toHaveURL(new RegExp(`/companies/${UUID}$`));
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
 
 async function addLedger(page: Page, id: string, group: string, name: string): Promise<void> {
   await page.goto(`/companies/${id}/accounts`);

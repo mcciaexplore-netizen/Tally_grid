@@ -3,25 +3,19 @@
  * delivery disabled, and cross-tenant refusal for every new route. Real browser, production build, real Auth, real
  * PostgreSQL. Each journey uses brand-new Auth users so nothing depends on (or exhausts limits of) the demo data.
  */
-import { expect, test, type Page } from "@playwright/test";
-import { company, initDemo, mainText, newUser, signInAndWait, signInWith, watchForProblems } from "./support/helpers";
-import { passMfaIfAsked } from "./support/mfa";
+import { expect, test } from "@playwright/test";
+import {
+  company,
+  createCompanyAs,
+  initDemo,
+  mainText,
+  newUser,
+  signInAndWait,
+  signInWith,
+  watchForProblems,
+} from "./support/helpers";
 
 test.beforeAll(initDemo);
-
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-
-/** Create a company; the creator becomes Owner, so the app asks for two-step verification: enrol through the UI. */
-async function createCompanyAs(page: Page, name: string, email: string): Promise<string> {
-  await page.getByRole("link", { name: "New company" }).first().click();
-  await expect(page.getByRole("heading", { name: "New company" })).toBeVisible();
-  await page.getByLabel("Company name").fill(name);
-  await page.getByLabel("Legal name (optional)").fill(`${name} Private Limited`);
-  await page.getByRole("button", { name: "Create company" }).click();
-  await passMfaIfAsked(page, email);
-  await expect(page).toHaveURL(new RegExp(`/companies/${UUID}$`));
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
 
 test.describe("company creation and the audit trail", () => {
   test("a new user creates a company, becomes its Owner, and the audit log shows who did what", async ({ page }) => {
@@ -32,7 +26,7 @@ test.describe("company creation and the audit trail", () => {
     await expect(page.getByText("You are not an active member of any company yet.")).toBeVisible();
 
     const name = `Acme ${Date.now()}`;
-    const id = await createCompanyAs(page, name, u.email);
+    const id = await createCompanyAs(page, name, u.email, `${name} Private Limited`);
     await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible(); // the dashboard's title is the company name
     // the member list (the creator is the Owner) lives on the Settings page now
     await page.goto(`/companies/${id}/settings`);
@@ -72,7 +66,8 @@ test.describe("financial years", () => {
     const u = await newUser("fy");
     await signInWith(page, u.email, u.password);
     await expect(page).toHaveURL(/\/companies$/);
-    const id = await createCompanyAs(page, `FY Co ${Date.now()}`, u.email);
+    const fyName = `FY Co ${Date.now()}`;
+    const id = await createCompanyAs(page, fyName, u.email, `${fyName} Private Limited`);
     await page.goto(`/companies/${id}/financial-years`);
     await expect(page.getByText("No financial years yet.")).toBeVisible();
 
@@ -126,7 +121,8 @@ test.describe("invitations with delivery disabled", () => {
     const problems = watchForProblems(ownerPage);
     await signInWith(ownerPage, owner.email, owner.password);
     await expect(ownerPage).toHaveURL(/\/companies$/);
-    const id = await createCompanyAs(ownerPage, `Invite Co ${Date.now()}`, owner.email);
+    const inviteName = `Invite Co ${Date.now()}`;
+    const id = await createCompanyAs(ownerPage, inviteName, owner.email, `${inviteName} Private Limited`);
 
     const invite = async (email: string, role: string): Promise<string> => {
       await ownerPage.goto(`/companies/${id}/members`);

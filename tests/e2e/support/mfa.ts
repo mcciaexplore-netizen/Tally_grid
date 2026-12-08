@@ -122,5 +122,5 @@ export async function passMfaIfAsked(page: Page, email: string): Promise<void> {
   if (secretFor(email) && (await page.getByLabel("Authentication code").count()) > 0)
     await completeChallenge(page, email);
   else await enrolThroughUi(page, email);
-  await page.waitForURL((u) => !u.pathname.startsWith("/account/mfa"));
+  await page.waitForURL((u) => !u.pathname.startsWith("/account/mfa"), { timeout: 30_000 });
 }

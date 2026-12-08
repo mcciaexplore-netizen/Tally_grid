@@ -4,26 +4,17 @@
  * are PROVISIONAL (CA-07, CA-14): these tests check the engine's guarantees, not that the defaults are correct.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { company, initDemo, newUser, signInAndWait, signInWith, watchForProblems } from "./support/helpers";
-import { passMfaIfAsked } from "./support/mfa";
+import {
+  company,
+  createCompanyAs,
+  initDemo,
+  newUser,
+  signInAndWait,
+  signInWith,
+  watchForProblems,
+} from "./support/helpers";
 
 test.beforeAll(initDemo);
-
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-
-async function createCompanyAs(page: Page, name: string, email: string): Promise<string> {
-  await page.getByRole("link", { name: "New company" }).first().click();
-  await page.getByLabel("Company name").fill(name);
-  await page.getByRole("button", { name: "Create company" }).click();
-  // wait for the Server Action to land on the new company OR on the two-step page, then pass that page if asked
-  await page.waitForURL(
-    (u) => new RegExp(`^/companies/${UUID}$`).test(u.pathname) || u.pathname.startsWith("/account/mfa"),
-  );
-  await passMfaIfAsked(page, email);
-  await expect(page).toHaveURL(new RegExp(`/companies/${UUID}$`));
-  expect(new URL(page.url()).pathname).toMatch(new RegExp(`^/companies/${UUID}$`));
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
 
 async function addLedger(page: Page, id: string, group: string, name: string): Promise<void> {
   await page.goto(`/companies/${id}/accounts`);

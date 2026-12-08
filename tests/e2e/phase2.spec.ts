@@ -3,27 +3,10 @@
  * PROVISIONAL starter chart, a ledger and a customer party; money is received through the posting engine; the reports
  * (Trial Balance, Day Book, Ledger statement, CSV) show exactly that posted entry and nothing else.
  */
-import { expect, test, type Page } from "@playwright/test";
-import { initDemo, newUser, signInWith, watchForProblems } from "./support/helpers";
-import { passMfaIfAsked } from "./support/mfa";
+import { expect, test } from "@playwright/test";
+import { createCompanyAs, initDemo, newUser, signInWith, watchForProblems } from "./support/helpers";
 
 test.beforeAll(initDemo);
-
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-
-async function createCompanyAs(page: Page, name: string, email: string): Promise<string> {
-  await page.getByRole("link", { name: "New company" }).first().click();
-  await page.getByLabel("Company name").fill(name);
-  await page.getByRole("button", { name: "Create company" }).click();
-  // wait for the Server Action to land on the new company OR on the two-step page, then pass that page if asked
-  await page.waitForURL(
-    (u) => new RegExp(`^/companies/${UUID}$`).test(u.pathname) || u.pathname.startsWith("/account/mfa"),
-  );
-  await passMfaIfAsked(page, email);
-  await expect(page).toHaveURL(new RegExp(`/companies/${UUID}$`));
-  expect(new URL(page.url()).pathname).toMatch(new RegExp(`^/companies/${UUID}$`));
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
 
 test.describe("books: chart, parties, receive money, reports", () => {
   test("a receipt posted through Parties appears in the Trial Balance, Day Book, Ledger statement and the CSV export, and totals agree", async ({

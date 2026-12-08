@@ -3,27 +3,18 @@
  * Each journey uses a brand-new Auth user and company so nothing depends on the demo data.
  * The starter chart is PROVISIONAL (CA-05): the tests check that it says so, not that it is correct accounting.
  */
-import { expect, test, type Page } from "@playwright/test";
-import { company, initDemo, newUser, signInAndWait, signInWith, watchForProblems } from "./support/helpers";
-import { passMfaIfAsked } from "./support/mfa";
+import { expect, test } from "@playwright/test";
+import {
+  company,
+  createCompanyAs,
+  initDemo,
+  newUser,
+  signInAndWait,
+  signInWith,
+  watchForProblems,
+} from "./support/helpers";
 
 test.beforeAll(initDemo);
-
-const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-
-async function createCompanyAs(page: Page, name: string, email: string): Promise<string> {
-  await page.getByRole("link", { name: "New company" }).first().click();
-  await page.getByLabel("Company name").fill(name);
-  await page.getByRole("button", { name: "Create company" }).click();
-  // wait for the Server Action to land on the new company OR on the two-step page, then pass that page if asked
-  await page.waitForURL(
-    (u) => new RegExp(`^/companies/${UUID}$`).test(u.pathname) || u.pathname.startsWith("/account/mfa"),
-  );
-  await passMfaIfAsked(page, email);
-  await expect(page).toHaveURL(new RegExp(`/companies/${UUID}$`));
-  expect(new URL(page.url()).pathname).toMatch(new RegExp(`^/companies/${UUID}$`));
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
 
 test.describe("chart of accounts", () => {
   test("an Owner loads the provisional starter chart, adds a group and a ledger, is refused duplicates, and deactivates in the right order", async ({

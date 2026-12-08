@@ -101,3 +101,25 @@ export async function signOutUi(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
 }
+
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/**
+ * Create a company and settle past two-step verification if the creator becomes Owner on an aal1 session.
+ * Waits for the rendered dashboard heading or `/account/mfa`, never the transient `/companies/<id>` URL while a
+ * chained Server Action / RSC redirect to `/account/mfa` is still in flight.
+ */
+export async function createCompanyAs(page: Page, name: string, email: string, legalName?: string): Promise<string> {
+  await page.getByRole("link", { name: "New company" }).first().click();
+  await expect(page.getByRole("heading", { name: "New company" })).toBeVisible();
+  await page.getByLabel("Company name").fill(name);
+  if (legalName !== undefined) await page.getByLabel("Legal name (optional)").fill(legalName);
+  await page.getByRole("button", { name: "Create company" }).click();
+  await Promise.race([
+    page.waitForURL((u) => u.pathname.startsWith("/account/mfa"), { timeout: 30_000 }),
+    page.getByRole("heading", { name, level: 1 }).waitFor({ timeout: 30_000 }),
+  ]);
+  await passMfaIfAsked(page, email);
+  await expect(page).toHaveURL(new RegExp(`/companies/${UUID}$`), { timeout: 30_000 });
+  return new URL(page.url()).pathname.split("/").pop()!;
+}
