@@ -11,6 +11,7 @@ import {
   formatAmount,
   getLedgerStatement,
   getReportFormData,
+  PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
   readableDate,
   readLedgerParam,
   readPeriodParams,
@@ -121,6 +122,14 @@ export default async function LedgerStatementPage({
               },
             ]}
           />
+
+          {statement.openingStartsAt ? (
+            <p className="text-muted-foreground max-w-4xl text-[13px] leading-5">
+              Income and expense ledgers start each financial year at zero, so this opening counts only postings from{" "}
+              {readableDate(statement.openingStartsAt)}. What earlier years posted here is part of the Trial
+              Balance&apos;s line {PROFIT_LOSS_BROUGHT_FORWARD_LABEL}.
+            </p>
+          ) : null}
 
           {statement.truncated ? (
             <Alert variant="warning" role="status">

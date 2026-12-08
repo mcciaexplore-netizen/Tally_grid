@@ -369,6 +369,12 @@ Legend: `Proposed` = recommended by architecture review, not yet approved · `Ac
 - **Decision:** no `loading.tsx` anywhere under `src/app`; all seven skeletons and the shared skeleton component were removed. A structure test (`tests/structure/no-loading-boundary.test.ts`) fails if one is added again. The pages are server-rendered and fast on the local stack; if a slow screen needs a pending state it gets one inside a client component (a form's own pending state), not a route boundary.
 - **Cost:** the "loading states" item of the Definition of Done is met for forms (pending buttons) and not by route skeletons; the readiness report says so. Revisit only with an approach that keeps `notFound()` answering 404 (a test must prove it).
 
+### D-060 - Owner answers of 2026-12-08: year-end is balance forward; what the other answers do and do not settle (**Recorded from the owner's instruction**)
+- **Q-005 (year-end) resolved by the owner: balance forward, Tally style.** Closing balances of real accounts carry into the next year as its opening; income and expense restart at zero; the accumulated profit or loss is carried forward as a visible line; **no closing journal is posted** and no ledger is classified by us. Built as an application-layer feature without a migration (`docs/features/5-year-end-balance-forward.md`). The roadmap's `closed` state, a transfer of profit to reserves and any further closing treatment are NOT specified and not built.
+- **Tax rounding ("same as invoice"):** read as "round only the final invoice total" (CA-12). That does not yet say how each tax line is stored, because a tax amount per line carries more than two decimals and the books store two. **Still open; GST is not built.**
+- **Stock:** "negative stock: no" is recorded (a future stock rule must refuse movements that would make a quantity negative). **The valuation method is still not stated** (weighted average, FIFO or other); stock is not built.
+- **GST scope:** "yes" to tax invoices, GSTR-1/3B exports, e-invoice and reverse charge settles the intended SCOPE only. No rate, HSN/SAC, place-of-supply or identifier rule was given, so none is built (hard rule 1).
+
 ---
 
 ## Part B — Open questions (must be answered by the owner / a Chartered Accountant before the listed phase)

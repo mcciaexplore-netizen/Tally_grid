@@ -174,11 +174,12 @@ test.describe("management reports by account-group class", () => {
     const bs = page.getByRole("table", { name: /Balance Sheet as at/ });
     await expect(bs.getByRole("row", { name: /Ledger: Cash/ })).toContainText("57,499.50");
     await expect(bs.getByRole("row", { name: /Ledger: Owner Capital/ })).toContainText("50,000.00");
+    // year-end is balance forward (owner rule, Q-005): two profit and loss lines; one financial year, so nothing is
+    // brought forward and the whole result is the current year's
     await expect(
-      bs.getByRole("row", {
-        name: /Profit and loss account \(not yet transferred to capital: year-end closing is not built\)/,
-      }),
-    ).toContainText("7,499.50");
+      bs.getByRole("row", { name: /Profit and loss account brought forward \(previous years\)/ }),
+    ).toContainText("0.00");
+    await expect(bs.getByRole("row", { name: /Profit and loss account \(current year\)/ })).toContainText("7,499.50");
     await expect(bs.getByRole("row", { name: /^Total assets/ })).toContainText("57,499.50");
     await expect(bs.getByRole("row", { name: /^Total liabilities and capital/ })).toContainText("57,499.50");
     // income and expense ledgers are not on the Balance Sheet
@@ -195,9 +196,8 @@ test.describe("management reports by account-group class", () => {
     expect(bsText.charCodeAt(0)).toBe(0xfeff);
     expect(bsText).toContain("Assets,Current Assets / Cash-in-hand,Cash,57499.50,Dr");
     expect(bsText).toContain("Liabilities and capital,Capital Account,Owner Capital,50000.00,Cr");
-    expect(bsText).toContain(
-      "Liabilities and capital,,Profit and loss account (not yet transferred to capital: year-end closing is not built),7499.50,Cr",
-    );
+    expect(bsText).toContain("Liabilities and capital,,Profit and loss account brought forward (previous years),0.00,");
+    expect(bsText).toContain("Liabilities and capital,,Profit and loss account (current year),7499.50,Cr");
     expect(bsText).toContain("Total assets,,,57499.50,Dr");
     expect(bsText).toContain("Total liabilities and capital,,,57499.50,Cr");
     expect(bsText).toContain("must be 0.00),,,0.00,");

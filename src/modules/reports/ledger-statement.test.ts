@@ -144,3 +144,24 @@ describe("buildStatement: the Electricity ledger of the demo books", () => {
     expect(s.consistent).toBe(true);
   });
 });
+
+describe("buildStatement: balance forward for an income or expense ledger", () => {
+  it("says where the opening starts only when earlier-year postings were left out", () => {
+    const base = { opening: "0.00", debit: "100.00", credit: "0.00", lineCount: 1 };
+    const rows = [line("v1", "2026-04-12", "1", "100.00", "0.00", "100.00")];
+    const left = buildStatement(ledger, period, rows, { ...base, yearStart: "2026-04-01", earlierYearsLines: 3 }, 2000);
+    expect(left.openingStartsAt).toBe("2026-04-01");
+    expect(left.opening).toBe("0.00");
+    expect(left.closing).toBe("100.00");
+    expect(left.consistent).toBe(true);
+    // nothing left out, or a ledger of another kind (the database reports 0 lines), or no financial year: no note
+    expect(
+      buildStatement(ledger, period, rows, { ...base, yearStart: "2026-04-01", earlierYearsLines: 0 }, 2000)
+        .openingStartsAt,
+    ).toBeNull();
+    expect(
+      buildStatement(ledger, period, rows, { ...base, yearStart: null, earlierYearsLines: 2 }, 2000).openingStartsAt,
+    ).toBeNull();
+    expect(buildStatement(ledger, period, rows, base, 2000).openingStartsAt).toBeNull();
+  });
+});

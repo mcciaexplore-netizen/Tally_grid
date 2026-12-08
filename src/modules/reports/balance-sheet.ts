@@ -4,20 +4,25 @@
  * the same nested group tree the Trial Balance uses, from every posted voucher up to and including the date (opening
  * balances are ordinary posted journals, and every financial year counts).
  *
- * Year-end closing is NOT built (Q-005 is not decided), so income and expenses are never transferred to capital. The
- * result so far is shown as ONE explicit line under Liabilities and capital: cumulative income minus expenses from the
- * first posting up to the date. With that line Assets = Liabilities and capital always (double entry); when they do
- * not agree, `agree` is false and `difference` says by how much. Stock is not included (inventory is not built).
- * Pure: all arithmetic is `Money` (INV-07).
+ * Year-end is "balance forward" (owner rule, Q-005, 2026-12-08): no closing entry is posted and no ledger is
+ * reclassified, so income and expenses are never transferred to capital. Instead the result of the books is shown as
+ * TWO explicit lines under Liabilities and capital: "Profit and loss account brought forward (previous years)" (income
+ * minus expenses posted before the financial year `asOn` falls in) and "Profit and loss account (current year)" (from
+ * the first day of that financial year up to `asOn`). Together they are the cumulative result from the first posting.
+ * With them Assets = Liabilities and capital always (double entry); when they do not agree, `agree` is false and
+ * `difference` says by how much. Stock is not included (inventory is not built). Pure: all arithmetic is `Money`
+ * (INV-07).
  */
 import { Money } from "@/lib/money";
-import { MIN_REPORT_DATE, isReportDate } from "./period";
+import { isNominalNature } from "./nature";
+import { addDays, MIN_REPORT_DATE, isReportDate } from "./period";
 import { buildSection, resultOf, type LedgerPostings, type NetResult, type StatementSection } from "./profit-loss";
-import type { TbGroup } from "./trial-balance";
+import { PROFIT_LOSS_BROUGHT_FORWARD_LABEL, type TbGroup } from "./trial-balance";
 
-/** The label of the line that stands in for the year-end closing, exactly as the person reads it. */
-export const PROFIT_LOSS_LINE_LABEL =
-  "Profit and loss account (not yet transferred to capital: year-end closing is not built)";
+export { PROFIT_LOSS_BROUGHT_FORWARD_LABEL };
+
+/** The label of the current financial year's result line, exactly as the person reads it. */
+export const PROFIT_LOSS_CURRENT_LABEL = "Profit and loss account (current year)";
 
 export interface BalanceSheet {
   asOn: string;
@@ -25,14 +30,27 @@ export interface BalanceSheet {
   liabilities: StatementSection;
   /**
    * Cumulative income minus expenses from the first posting up to `asOn`, signed: positive = profit (it adds to
-   * Liabilities and capital), negative = loss (shown as a contra, Dr).
+   * Liabilities and capital), negative = loss (shown as a contra, Dr). Always the sum of the two lines below.
    */
   profitAndLoss: string;
   profitAndLossResult: NetResult;
-  /** The date of the first posted voucher up to `asOn` (where the profit and loss line starts), else `null`. */
+  /** Income minus expenses posted BEFORE the financial year `asOn` falls in (credit-natural, signed like the line above). */
+  profitAndLossBroughtForward: string;
+  profitAndLossBroughtForwardResult: NetResult;
+  /** Income minus expenses from the first day of that financial year up to `asOn` (credit-natural, signed). */
+  profitAndLossCurrent: string;
+  profitAndLossCurrentResult: NetResult;
+  /**
+   * First day of the financial year that `asOn` falls in (the latest financial year starting on or before `asOn`), where
+   * the current-year line starts; `null` when no financial year starts on or before `asOn` (then nothing is brought forward).
+   */
+  yearStart: string | null;
+  /** The day before `yearStart`, where the brought-forward line ends; `null` when there is no `yearStart`. */
+  previousYearsEnd: string | null;
+  /** The date of the first posted voucher up to `asOn`, else `null`. */
   firstPostingDate: string | null;
   assetsTotal: string;
-  /** The liabilities section total plus the profit and loss line. */
+  /** The liabilities section total plus both profit and loss lines. */
   liabilitiesAndCapitalTotal: string;
   /** Assets total minus liabilities and capital total: always "0.00" for sound books. */
   difference: string;
@@ -40,12 +58,16 @@ export interface BalanceSheet {
   ledgerCount: number;
 }
 
-/** `ledgers` are the ledgers with posted lines dated up to and including `asOn`. */
+/**
+ * `ledgers` are the ledgers with posted lines dated up to and including `asOn`; each may carry `earlierYears` (the net
+ * of its lines dated before `yearStart`, see `TbLedgerSums`). Only income and expense ledgers use it.
+ */
 export function buildBalanceSheet(
   asOn: string,
   groups: readonly TbGroup[],
   ledgers: readonly LedgerPostings[],
   firstPostingDate: string | null = null,
+  yearStart: string | null = null,
 ): BalanceSheet {
   const span = { from: MIN_REPORT_DATE, to: asOn };
   const assets = buildSection("asset", span, groups, ledgers);
@@ -53,15 +75,27 @@ export function buildBalanceSheet(
   const income = buildSection("income", span, groups, ledgers);
   const expenses = buildSection("expense", span, groups, ledgers);
 
-  const profitAndLoss = Money.parse(income.total).sub(Money.parse(expenses.total));
-  const liabilitiesAndCapital = Money.parse(liabilities.total).add(profitAndLoss);
+  const cumulative = Money.parse(income.total).sub(Money.parse(expenses.total));
+  // Before the financial year: the net (Dr minus Cr) of the income and expense ledgers, negated into credit terms.
+  const nominalGroups = new Set(groups.filter((g) => isNominalNature(g.nature)).map((g) => g.id));
+  const broughtForward = Money.sum(
+    ledgers.filter((l) => nominalGroups.has(l.groupId)).map((l) => Money.parse(l.earlierYears ?? "0.00")),
+  ).neg();
+  const current = cumulative.sub(broughtForward);
+  const liabilitiesAndCapital = Money.parse(liabilities.total).add(broughtForward).add(current);
   const difference = Money.parse(assets.total).sub(liabilitiesAndCapital);
   return {
     asOn,
     assets,
     liabilities,
-    profitAndLoss: profitAndLoss.toString(),
-    profitAndLossResult: resultOf(profitAndLoss.toString()),
+    profitAndLoss: cumulative.toString(),
+    profitAndLossResult: resultOf(cumulative.toString()),
+    profitAndLossBroughtForward: broughtForward.toString(),
+    profitAndLossBroughtForwardResult: resultOf(broughtForward.toString()),
+    profitAndLossCurrent: current.toString(),
+    profitAndLossCurrentResult: resultOf(current.toString()),
+    yearStart,
+    previousYearsEnd: yearStart ? addDays(yearStart, -1) : null,
     firstPostingDate,
     assetsTotal: assets.total,
     liabilitiesAndCapitalTotal: liabilitiesAndCapital.toString(),

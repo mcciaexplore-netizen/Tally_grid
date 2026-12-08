@@ -142,6 +142,122 @@ describe("trialBalanceCsv", () => {
   });
 });
 
+describe("balance forward in the exports (profit of earlier years)", () => {
+  const groups = [
+    { id: "g-bank", parentId: null, name: "Bank Accounts", nature: "asset" },
+    { id: "g-cap", parentId: null, name: "Capital Account", nature: "liability" },
+    { id: "g-inc", parentId: null, name: "Sales Accounts", nature: "income" },
+  ];
+  // Year 1 sold for 1,000 into the bank (capital 500 was put in). Year 2 (this period) sells 200 more.
+  const tb = buildTrialBalance(period, groups, [
+    {
+      ledgerId: "l1",
+      name: "Bank",
+      code: null,
+      groupId: "g-bank",
+      isActive: true,
+      opening: "1500.00",
+      debit: "200.00",
+      credit: "0.00",
+      lineCount: 1,
+    },
+    {
+      ledgerId: "l2",
+      name: "Capital",
+      code: null,
+      groupId: "g-cap",
+      isActive: true,
+      opening: "-500.00",
+      debit: "0.00",
+      credit: "0.00",
+      lineCount: 0,
+    },
+    {
+      ledgerId: "l3",
+      name: "Sales",
+      code: null,
+      groupId: "g-inc",
+      isActive: true,
+      opening: "-1000.00",
+      debit: "0.00",
+      credit: "200.00",
+      lineCount: 1,
+      earlierYears: "-1000.00",
+    },
+  ]);
+
+  it("Trial Balance: one extra row for the profit brought forward, so the balance columns still add up", () => {
+    const lines = body(toCsv(trialBalanceCsv(tb)));
+    expect(lines).toEqual([
+      "Group,Ledger,Opening,Opening Dr/Cr,Debit,Credit,Closing,Closing Dr/Cr",
+      "Bank Accounts,Bank,1500.00,Dr,200.00,0.00,1700.00,Dr",
+      "Capital Account,Capital,500.00,Cr,0.00,0.00,500.00,Cr",
+      "Sales Accounts,Sales,0.00,,0.00,200.00,200.00,Cr",
+      ",Profit and loss account brought forward (previous years),1000.00,Cr,0.00,0.00,1000.00,Cr",
+      "Total,,,,200.00,200.00,,",
+      "Debit-side balances,,1500.00,Dr,,,1700.00,Dr",
+      "Credit-side balances,,1500.00,Cr,,,1700.00,Cr",
+    ]);
+  });
+
+  it("Trial Balance: no extra row when nothing is brought forward", () => {
+    const none = body(toCsv(trialBalanceCsv(buildTrialBalance(period, groups, []))));
+    expect(none.some((l) => l.includes("brought forward"))).toBe(false);
+  });
+
+  it("Balance Sheet: the two profit and loss lines carry the split, and the sheet still agrees", () => {
+    const bs = buildBalanceSheet(
+      "2027-03-31",
+      groups,
+      [
+        {
+          ledgerId: "l1",
+          name: "Bank",
+          code: null,
+          groupId: "g-bank",
+          isActive: true,
+          debit: "1700.00",
+          credit: "0.00",
+          lineCount: 2,
+        },
+        {
+          ledgerId: "l2",
+          name: "Capital",
+          code: null,
+          groupId: "g-cap",
+          isActive: true,
+          debit: "0.00",
+          credit: "500.00",
+          lineCount: 1,
+        },
+        {
+          ledgerId: "l3",
+          name: "Sales",
+          code: null,
+          groupId: "g-inc",
+          isActive: true,
+          debit: "0.00",
+          credit: "1200.00",
+          lineCount: 2,
+          earlierYears: "-1000.00",
+        },
+      ],
+      "2025-04-01",
+      "2026-04-01",
+    );
+    expect(body(toCsv(balanceSheetCsv(bs)))).toEqual([
+      "Section,Group,Ledger,Amount,Dr/Cr",
+      "Assets,Bank Accounts,Bank,1700.00,Dr",
+      "Liabilities and capital,Capital Account,Capital,500.00,Cr",
+      "Liabilities and capital,,Profit and loss account brought forward (previous years),1000.00,Cr",
+      "Liabilities and capital,,Profit and loss account (current year),200.00,Cr",
+      "Total assets,,,1700.00,Dr",
+      "Total liabilities and capital,,,1700.00,Cr",
+      "Difference (assets less liabilities and capital; must be 0.00),,,0.00,",
+    ]);
+  });
+});
+
 describe("profitLossCsv and balanceSheetCsv", () => {
   const groups = [
     { id: "g-ca", parentId: null, name: "Current Assets", nature: "asset" },
@@ -199,13 +315,14 @@ describe("profitLossCsv and balanceSheetCsv", () => {
     expect(lines.at(-1)).toBe("Net loss,,,150.00,Dr");
   });
 
-  it("Balance Sheet: assets, liabilities, the explicit profit and loss line, the totals and a zero difference", () => {
+  it("Balance Sheet: assets, liabilities, the two explicit profit and loss lines, the totals and a zero difference", () => {
     const lines = body(toCsv(balanceSheetCsv(buildBalanceSheet("2027-03-31", groups, ledgers))));
     expect(lines).toEqual([
       "Section,Group,Ledger,Amount,Dr/Cr",
       'Assets,"Current Assets / Bank, main",HDFC,1330.00,Dr',
       "Liabilities and capital,Capital Account,'=Owner,1000.00,Cr",
-      "Liabilities and capital,,Profit and loss account (not yet transferred to capital: year-end closing is not built),330.00,Cr",
+      "Liabilities and capital,,Profit and loss account brought forward (previous years),0.00,",
+      "Liabilities and capital,,Profit and loss account (current year),330.00,Cr",
       "Total assets,,,1330.00,Dr",
       "Total liabilities and capital,,,1330.00,Cr",
       "Difference (assets less liabilities and capital; must be 0.00),,,0.00,",

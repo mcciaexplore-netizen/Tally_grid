@@ -6,7 +6,8 @@
  *
  * It reuses `buildTrialBalance` for the tree, so the groups, their order and their subtotals are the Trial Balance's by
  * construction. Only ledgers with posted lines IN the period appear. Stock is not included (inventory is not built);
- * year-end closing is not built either (Q-005), so nothing is carried between periods.
+ * year-end is "balance forward" (Q-005, owner rule 2026-12-08: no closing entry), so a period's result is simply its own
+ * postings; what earlier years earned is shown on the Trial Balance and the Balance Sheet, not here.
  *
  * Amounts are in the class's NATURAL direction: income = credits minus debits, expenses = debits minus credits. A
  * negative amount is a contra balance (for example an income ledger that is debit overall); screens show it with its
@@ -65,7 +66,10 @@ export function buildSection(
 ): StatementSection {
   const classGroups = groups.filter((g) => g.nature === nature);
   const groupIds = new Set(classGroups.map((g) => g.id));
-  const mine = ledgers.filter((l) => groupIds.has(l.groupId)).map((l): TbLedgerSums => ({ ...l, opening: "0.00" }));
+  // A statement spans its whole period: nothing is "earlier", so the balance-forward split is switched off here.
+  const mine = ledgers
+    .filter((l) => groupIds.has(l.groupId))
+    .map((l): TbLedgerSums => ({ ...l, opening: "0.00", earlierYears: "0.00" }));
   const tree = buildTrialBalance(span, classGroups, mine);
 
   const natural = (debit: string, credit: string): Money => {

@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
+import { cn } from "@/lib/utils";
 import { getFinancialYearsView } from "@/modules/financial-years";
 import { CompanyNav } from "../../_components/company-nav";
 import { CreateYearForm, LockButton, ReopenForm } from "./year-forms";
@@ -19,8 +22,25 @@ function readableDate(iso: string): string {
   return m && month ? `${Number(m[3])} ${month} ${m[1]}` : iso;
 }
 
-/** `companyId` is a SELECTION HINT (tenant-input review TIR-002); membership and `fy.view` are verified in the database. */
-export default async function FinancialYearsPage({ params }: { params: Promise<{ companyId: string }> }) {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** One plain text value from a query string, or `null` (a repeated key is not a value). */
+function one(value: string | string[] | undefined): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/**
+ * `companyId` is a SELECTION HINT (tenant-input review TIR-002); membership and `fy.view` are verified in the database.
+ * `label`, `startDate` and `endDate` in the address only PRE-FILL the create form (the year-end page links here with the
+ * next year's dates): they are shape-checked, shown as editable defaults and verified again by the database on submit.
+ */
+export default async function FinancialYearsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ companyId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const user = await getVerifiedUser();
   if (!user) redirect("/login");
   const { companyId } = await params;
@@ -29,12 +49,26 @@ export default async function FinancialYearsPage({ params }: { params: Promise<{
   const canManage = view.permissions.includes("fy.manage");
   const canUnlock = view.permissions.includes("fy.unlock");
 
+  const query = await searchParams;
+  const label = one(query.label)?.trim() ?? "";
+  const startDate = one(query.startDate);
+  const endDate = one(query.endDate);
+  const suggestion =
+    label.length >= 1 &&
+    label.length <= 30 &&
+    startDate &&
+    endDate &&
+    ISO_DATE.test(startDate) &&
+    ISO_DATE.test(endDate)
+      ? { label, startDate, endDate }
+      : view.suggestion;
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Financial years"
         back={{ href: `/companies/${companyId}`, label: "Back to the company" }}
-        description="A locked year will block posting once vouchers exist. Closing a year, year-end and carry-forward are not available yet and need an accounting decision first."
+        description="A locked year blocks posting. Year-end carries balances forward automatically: no closing entry is posted. Open a year's year-end page to check it and lock it."
       />
       <CompanyNav companyId={companyId} permissions={view.permissions} current="/financial-years" />
 
@@ -66,6 +100,15 @@ export default async function FinancialYearsPage({ params }: { params: Promise<{
                     <Badge variant={y.status === "open" ? "success" : "warning"} className="capitalize">
                       {y.status}
                     </Badge>
+                    {canManage ? (
+                      <Link
+                        href={`/companies/${companyId}/financial-years/${y.id}/close`}
+                        aria-label={`Year-end for ${y.label}`}
+                        className={cn(buttonVariants({ variant: "outline" }), "h-11 sm:h-9")}
+                      >
+                        Year-end
+                      </Link>
+                    ) : null}
                     {canManage && y.status === "open" ? (
                       <LockButton companyId={companyId} yearId={y.id} label={y.label} />
                     ) : null}
@@ -92,7 +135,7 @@ export default async function FinancialYearsPage({ params }: { params: Promise<{
                 The dates are suggested from the company&apos;s start month. You can change them.
               </p>
             </div>
-            <CreateYearForm companyId={companyId} suggestion={view.suggestion} />
+            <CreateYearForm key={suggestion.startDate} companyId={companyId} suggestion={suggestion} />
           </section>
         ) : null}
       </div>

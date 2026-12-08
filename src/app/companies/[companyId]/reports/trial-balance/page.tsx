@@ -3,10 +3,12 @@ import { notFound, redirect } from "next/navigation";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getVerifiedUser } from "@/lib/auth/session.next.server";
+import { Money } from "@/lib/money";
 import {
   formatAmount,
   getReportFormData,
   getTrialBalance,
+  PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
   readableDate,
   readPeriodParams,
   type Period,
@@ -73,6 +75,16 @@ export default async function TrialBalancePage({
         }))
       : [];
 
+  // The profit or loss of earlier financial years is one line of its own (balance forward); absent when there is none.
+  const broughtForward =
+    tb && !Money.parse(tb.broughtForward).isZero()
+      ? {
+          label: PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+          opening: balanceView(tb.broughtForward),
+          closing: balanceView(tb.broughtForward),
+        }
+      : null;
+
   return (
     <ReportFrame
       companyId={companyId}
@@ -85,7 +97,7 @@ export default async function TrialBalancePage({
       to={period?.to ?? textParam(sp, "to")}
       periodError={requested.kind === "invalid" ? requested.message : null}
       exportHref={period ? reportHref(companyId, "/trial-balance/export", { from: period.from, to: period.to }) : null}
-      provisional="Without opening balances and without stock. Groups are provisional until your Chartered Accountant confirms them."
+      provisional="Without stock. Balances carry forward from year to year and no closing entry is posted. Groups are provisional until your Chartered Accountant confirms them."
     >
       {!tb || !period ? (
         <EmptyState title={requested.kind === "invalid" ? "Choose a valid period." : "No financial year yet."}>
@@ -101,8 +113,10 @@ export default async function TrialBalancePage({
             </h2>
             <p className="text-muted-foreground max-w-4xl text-[13px] leading-5">
               Ledgers with activity or a balance from earlier postings. Opening is the net of posted vouchers before{" "}
-              {readableDate(period.from)}, not an entered opening balance. Dr is a debit balance and Cr is a credit
-              balance.
+              {readableDate(period.from)} (opening balances are ordinary posted journals). Asset and liability ledgers
+              carry their balance forward; income and expense ledgers start each financial year at zero, and what
+              earlier years earned is the one line {PROFIT_LOSS_BROUGHT_FORWARD_LABEL}. Dr is a debit balance and Cr is
+              a credit balance.
             </p>
           </div>
 
@@ -139,7 +153,7 @@ export default async function TrialBalancePage({
             </Alert>
           )}
 
-          {tb.rows.length === 0 ? (
+          {tb.rows.length === 0 && !broughtForward ? (
             <EmptyState title="No posted vouchers in this period.">
               Drafts do not appear in reports until they are posted.
             </EmptyState>
@@ -149,6 +163,7 @@ export default async function TrialBalancePage({
               caption={`Trial Balance from ${readableDate(period.from)} to ${readableDate(period.to)}`}
               totals={{ debit: formatAmount(tb.totals.debit), credit: formatAmount(tb.totals.credit) }}
               ledgerCount={tb.ledgerCount}
+              broughtForward={broughtForward}
             />
           )}
 

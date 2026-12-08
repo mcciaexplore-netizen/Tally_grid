@@ -450,3 +450,9 @@ Append-only record of actual outcomes. Do not rewrite earlier entries.
 - **Not verified:** CI on GitHub; hosted anything (backups, SD-13, SD-02, Auth settings); real paper printing; screen readers; load tests; Linux/Chromium database and browser tests.
 - **Not built (the register does not specify it):** GST, stock and valuation, year-end closing, statutory report format, discounts, credit and debit notes. The register header still says no CA has reviewed it: owner to update it and give the CA's reference.
 - **Security observations:** `cross-spawn` advisory unchanged (override due on or after 2026-12-06 03:57 UTC); D-059 is a security-contract catch (indistinguishable 404s); SD-02 and SD-13 unchanged (open).
+
+### 2026-12-08 - Owner answers: year-end is balance forward (D-060)
+- **Done:** year-end balance-forward built without a migration (reports split earlier-year profit into one brought-forward line, nominal ledgers open at zero, year-end checklist and lock page); the other answers recorded as scope only (no GST rate/HSN/place-of-supply rule, no stock valuation method, tax-line rounding still open).
+- **Tests actually run (final `pnpm verify`, exit 0):** 1506 unit (+4 expected-fail), 853 database/Auth (incl. 21 year-end tests against real PostgreSQL), build, bundle scan, 43 browser E2E.
+- **Not verified:** CI on GitHub (still not pushed by the assistant; the owner committed one E2E fix `aef96d2`); the year-end page at 360 px by eye; hosted anything.
+- **Still blocked on the owner/CA:** GST rules, stock valuation, tax-line rounding, statutory report format.

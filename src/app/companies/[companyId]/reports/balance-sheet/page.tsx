@@ -7,7 +7,8 @@ import {
   getBalanceSheet,
   getReportFormData,
   MIN_REPORT_DATE,
-  PROFIT_LOSS_LINE_LABEL,
+  PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+  PROFIT_LOSS_CURRENT_LABEL,
   readableDate,
   readAsOnParam,
   todayInIndia,
@@ -75,10 +76,21 @@ export default async function BalanceSheetPage({
     total: naturalView(total, section.nature),
   });
 
+  // The two result lines (balance forward, owner rule Q-005): earlier financial years, then this one up to the date.
+  const previousProfitHref =
+    bs?.firstPostingDate && bs.previousYearsEnd && bs.firstPostingDate <= bs.previousYearsEnd
+      ? reportHref(companyId, "/profit-loss", { from: bs.firstPostingDate, to: bs.previousYearsEnd })
+      : null;
+  const currentFrom = bs ? (bs.yearStart ?? bs.firstPostingDate) : null;
+  const currentProfitHref =
+    bs && asOn && currentFrom && currentFrom <= asOn
+      ? reportHref(companyId, "/profit-loss", { from: currentFrom, to: asOn })
+      : null;
+
   const resultWord =
-    bs?.profitAndLossResult === "profit"
+    bs?.profitAndLossCurrentResult === "profit"
       ? "Profit to date"
-      : bs?.profitAndLossResult === "loss"
+      : bs?.profitAndLossCurrentResult === "loss"
         ? "Loss to date"
         : "Profit or loss to date";
 
@@ -93,7 +105,7 @@ export default async function BalanceSheetPage({
       asOn={asOn ?? textParam(sp, "asOn")}
       periodError={requested.kind === "invalid" ? requested.message : null}
       exportHref={asOn ? reportHref(companyId, "/balance-sheet/export", { asOn }) : null}
-      provisional="A management view by account-group class, not a statutory Balance Sheet format. Stock is not included (inventory is not built). Year-end closing is not built: the profit or loss to date is one explicit line under Liabilities and capital. Groups are provisional until your Chartered Accountant confirms them."
+      provisional="A management view by account-group class, not a statutory Balance Sheet format. Stock is not included (inventory is not built). Year-end is balance forward and no closing entry is posted: the profit or loss of earlier years and of the current year are two explicit lines under Liabilities and capital. Groups are provisional until your Chartered Accountant confirms them."
     >
       {!bs || !asOn ? (
         <EmptyState title="Choose a valid date.">Fix the date above and press Show report.</EmptyState>
@@ -106,8 +118,9 @@ export default async function BalanceSheetPage({
             <p className="text-muted-foreground max-w-4xl text-[13px] leading-5">
               Every posted voucher dated up to and including this date, from all financial years (opening balances are
               ordinary posted journals). Assets are debits minus credits; liabilities and capital are credits minus
-              debits; a balance on the other side shows with Dr or Cr. Income and expenses are not transferred to
-              capital yet, so their result so far is one line under Liabilities and capital. This is a management view,
+              debits; a balance on the other side shows with Dr or Cr. No closing entry is posted at year-end: what
+              income minus expenses came to before this financial year is the line {PROFIT_LOSS_BROUGHT_FORWARD_LABEL},
+              and the result since the year began is the line {PROFIT_LOSS_CURRENT_LABEL}. This is a management view,
               not a statutory format, and it does not include stock.
             </p>
           </div>
@@ -119,12 +132,12 @@ export default async function BalanceSheetPage({
               {
                 label: "Liabilities and capital",
                 value: viewText(naturalView(bs.liabilitiesAndCapitalTotal, "liability")),
-                hint: "including the profit and loss line",
+                hint: "including both profit and loss lines",
               },
               {
                 label: resultWord,
-                value: sizeText(bs.profitAndLoss),
-                hint: "Income minus expenses, all years",
+                value: sizeText(bs.profitAndLossCurrent),
+                hint: "Income minus expenses in this financial year",
               },
               {
                 label: "Check",
@@ -176,14 +189,21 @@ export default async function BalanceSheetPage({
                   [
                     {
                       kind: "line",
-                      id: "profit-and-loss",
+                      id: "profit-and-loss-brought-forward",
                       depth: 0,
-                      name: PROFIT_LOSS_LINE_LABEL,
-                      href: bs.firstPostingDate
-                        ? reportHref(companyId, "/profit-loss", { from: bs.firstPostingDate, to: asOn })
-                        : null,
+                      name: PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+                      href: previousProfitHref,
+                      hrefLabel: "Earlier years’ profit and loss",
+                      value: naturalView(bs.profitAndLossBroughtForward, "liability"),
+                    },
+                    {
+                      kind: "line",
+                      id: "profit-and-loss-current",
+                      depth: 0,
+                      name: PROFIT_LOSS_CURRENT_LABEL,
+                      href: currentProfitHref,
                       hrefLabel: "See profit and loss",
-                      value: naturalView(bs.profitAndLoss, "liability"),
+                      value: naturalView(bs.profitAndLossCurrent, "liability"),
                     },
                   ],
                 ),

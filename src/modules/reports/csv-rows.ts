@@ -5,7 +5,7 @@
  */
 import { csvAmount, type CsvCell } from "@/lib/csv";
 import { Money } from "@/lib/money";
-import { PROFIT_LOSS_LINE_LABEL, type BalanceSheet } from "./balance-sheet";
+import { PROFIT_LOSS_BROUGHT_FORWARD_LABEL, PROFIT_LOSS_CURRENT_LABEL, type BalanceSheet } from "./balance-sheet";
 import type { DayBook } from "./day-book";
 import { balanceParts, voucherTypeLabel } from "./format";
 import type { LedgerStatement } from "./ledger-statement";
@@ -72,7 +72,11 @@ export function ledgerStatementCsv(statement: LedgerStatement): CsvCell[][] {
   return rows;
 }
 
-/** Ledger rows only, with the group path as a column: no group subtotals, so the amount columns add up correctly. */
+/**
+ * Ledger rows only, with the group path as a column: no group subtotals, so the amount columns add up correctly. When
+ * earlier financial years left a profit or loss, it is ONE extra row (no group) between the ledgers and the totals, so
+ * the opening and closing columns still add up to the totals below.
+ */
 export function trialBalanceCsv(tb: TrialBalance): CsvCell[][] {
   const rows: CsvCell[][] = [
     ["Group", "Ledger", "Opening", "Opening Dr/Cr", "Debit", "Credit", "Closing", "Closing Dr/Cr"],
@@ -86,6 +90,16 @@ export function trialBalanceCsv(tb: TrialBalance): CsvCell[][] {
       csvAmount(row.debit),
       csvAmount(row.credit),
       ...balanceCells(row.closing),
+    ]);
+  }
+  if (!Money.parse(tb.broughtForward).isZero()) {
+    rows.push([
+      "",
+      PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+      ...balanceCells(tb.broughtForward),
+      csvAmount("0.00"),
+      csvAmount("0.00"),
+      ...balanceCells(tb.broughtForward),
     ]);
   }
   // The Debit and Credit columns total here. The balance columns are one-sided per ledger, so their totals are shown
@@ -158,7 +172,18 @@ export function balanceSheetCsv(bs: BalanceSheet): CsvCell[][] {
   const rows: CsvCell[][] = [STATEMENT_HEADER];
   rows.push(...sectionRows("Assets", bs.assets));
   rows.push(...sectionRows("Liabilities and capital", bs.liabilities));
-  rows.push(["Liabilities and capital", "", PROFIT_LOSS_LINE_LABEL, ...naturalCells(bs.profitAndLoss, "liability")]);
+  rows.push([
+    "Liabilities and capital",
+    "",
+    PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+    ...naturalCells(bs.profitAndLossBroughtForward, "liability"),
+  ]);
+  rows.push([
+    "Liabilities and capital",
+    "",
+    PROFIT_LOSS_CURRENT_LABEL,
+    ...naturalCells(bs.profitAndLossCurrent, "liability"),
+  ]);
   rows.push(totalRow("Total assets", naturalCells(bs.assetsTotal, "asset")));
   rows.push(totalRow("Total liabilities and capital", naturalCells(bs.liabilitiesAndCapitalTotal, "liability")));
   rows.push(totalRow("Difference (assets less liabilities and capital; must be 0.00)", balanceCells(bs.difference)));

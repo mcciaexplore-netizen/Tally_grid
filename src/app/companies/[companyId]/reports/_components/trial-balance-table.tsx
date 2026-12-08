@@ -42,20 +42,31 @@ const FOOT =
   "bg-muted text-foreground sticky bottom-0 z-[1] align-middle shadow-[inset_0_2px_0_var(--input)] print:static";
 const STICKY_HEAD = "sticky top-0 z-20 bg-muted shadow-[inset_0_-1px_0_var(--border)] print:static";
 
+/** The one line for the profit or loss of earlier financial years (balance forward); not a ledger, not in any group. */
+export interface TbBroughtForwardView {
+  label: string;
+  opening: BalanceView;
+  closing: BalanceView;
+}
+
 export function TrialBalanceTable({
   rows,
   caption,
   totals,
   ledgerCount,
+  broughtForward = null,
 }: {
   rows: TbRowView[];
   caption: string;
   totals: { debit: string; credit: string };
   ledgerCount: number;
+  broughtForward?: TbBroughtForwardView | null;
 }) {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const needle = query.trim().toLowerCase();
+  const showBroughtForward =
+    broughtForward !== null && (!needle || broughtForward.label.toLowerCase().includes(needle));
 
   const { visible, matchCount } = useMemo(() => {
     const matches = (row: TbRowView): boolean =>
@@ -160,7 +171,7 @@ export function TrialBalanceTable({
             </tr>
           </THead>
           <TBody>
-            {visible.length === 0 ? (
+            {visible.length === 0 && !showBroughtForward ? (
               <tr>
                 <td colSpan={5} className="text-muted-foreground px-3 py-8 text-center">
                   No ledger matches “{query.trim()}”.
@@ -262,6 +273,28 @@ export function TrialBalanceTable({
                 </tr>
               );
             })}
+            {broughtForward && showBroughtForward ? (
+              <tr className="h-10 font-semibold print:border-t print:border-foreground/30">
+                <Th
+                  scope="row"
+                  className="bg-card sticky left-0 z-[1] px-3 py-1 align-middle text-[13px] font-semibold whitespace-normal max-sm:max-w-44 max-sm:shadow-[1px_0_0_var(--border)]"
+                >
+                  {broughtForward.label}
+                </Th>
+                <Td className={NUM}>
+                  <Balance value={broughtForward.opening} />
+                </Td>
+                <Td className={NUM}>
+                  <Amount value="0.00" />
+                </Td>
+                <Td className={NUM}>
+                  <Amount value="0.00" />
+                </Td>
+                <Td className={NUM}>
+                  <Balance value={broughtForward.closing} />
+                </Td>
+              </tr>
+            ) : null}
           </TBody>
           <tfoot className="font-semibold">
             <tr className="h-11">

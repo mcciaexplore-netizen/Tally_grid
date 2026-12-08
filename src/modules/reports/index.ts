@@ -3,6 +3,7 @@ import type { VerifiedUser } from "@/lib/auth/verified-user.server";
 import type { Permission } from "@/lib/permissions";
 import { readInCompany, type CompanyContext } from "@/lib/tenant.server";
 import { buildBalanceSheet, type BalanceSheet } from "./balance-sheet";
+import { isNominalNature } from "./nature";
 import { buildDayBook, type DayBook, type DayBookRow, type DayBookSummary } from "./day-book";
 import { buildStatement, type LedgerStatement, type StatementLedger, type StatementRow } from "./ledger-statement";
 import {
@@ -16,11 +17,13 @@ import {
 } from "./period";
 import { buildProfitLoss, type LedgerPostings, type ProfitLoss } from "./profit-loss";
 import { buildTrialBalance, type TbGroup, type TbLedgerSums, type TrialBalance } from "./trial-balance";
+import { buildYearEnd, type YearEndNextYear, type YearEndView, type YearEndYear } from "./year-end";
 
 export { balanceSheetCsv, dayBookCsv, ledgerStatementCsv, profitLossCsv, trialBalanceCsv } from "./csv-rows";
 export {
   AS_ON_MESSAGE,
-  PROFIT_LOSS_LINE_LABEL,
+  PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+  PROFIT_LOSS_CURRENT_LABEL,
   readAsOnParam,
   type AsOnParam,
   type BalanceSheet,
@@ -62,6 +65,16 @@ export {
   type ReportYear,
 } from "./period";
 export type { TbNature, TrialBalance, TrialBalanceRow, TrialBalanceTotals } from "./trial-balance";
+export {
+  BALANCE_FORWARD_STATEMENT,
+  suggestNextYear,
+  type CarryForward,
+  type CarryForwardRow,
+  type NextYearSuggestion,
+  type YearEndCheck,
+  type YearEndCheckKey,
+  type YearEndView,
+} from "./year-end";
 
 /**
  * Reports (Phase 2 start): Day Book, Ledger statement and Trial Balance, then the Profit and Loss and the Balance
@@ -202,28 +215,61 @@ export async function getLedgerStatement(
   const id = ledgerId.data;
   const limit = options.forExport ? EXPORT_LIMITS.statementLines : PAGE_LIMITS.statementLines;
   return inReports(user, companyIdHint, async ({ tx }) => {
-    const [ledger] = await tx.$queryRaw<StatementLedger[]>`
-      SELECT l.id::text AS id, l.name, l.code, l.is_active AS "isActive", g.name AS "groupName"
+    const [found] = await tx.$queryRaw<(StatementLedger & { nature: string })[]>`
+      SELECT l.id::text AS id, l.name, l.code, l.is_active AS "isActive", g.name AS "groupName", g.nature
         FROM app.ledgers l
         JOIN app.account_groups g ON g.company_id = l.company_id AND g.id = l.group_id
        WHERE l.company_id = app.current_company_id() AND l.id = ${id}::uuid`;
-    if (!ledger) return null;
-    const [summary] = await tx.$queryRaw<{ opening: string; debit: string; credit: string; lineCount: number }[]>`
-      SELECT coalesce(sum(CASE WHEN v.voucher_date < ${period.from}::date THEN l.debit::numeric - l.credit::numeric END), 0)::numeric(18,2)::text AS opening,
+    if (!found) return null;
+    const ledger: StatementLedger = {
+      id: found.id,
+      name: found.name,
+      code: found.code,
+      isActive: found.isActive,
+      groupName: found.groupName,
+    };
+    // Balance forward (see ledger-statement.ts): an income or expense ledger's opening counts only the lines dated on or
+    // after the first day of the financial year the period starts in; every other ledger carries all earlier lines.
+    const nominal = isNominalNature(found.nature);
+    const [summary] = await tx.$queryRaw<
+      {
+        opening: string;
+        debit: string;
+        credit: string;
+        lineCount: number;
+        yearStart: string | null;
+        earlierYearsLines: number;
+      }[]
+    >`
+      WITH yr AS (
+        SELECT max(fy.start_date) AS fy_start FROM app.financial_years fy
+         WHERE fy.company_id = app.current_company_id() AND fy.start_date <= ${period.from}::date
+      )
+      SELECT coalesce(sum(CASE WHEN v.voucher_date < ${period.from}::date
+                                AND (NOT ${nominal}::boolean OR yr.fy_start IS NULL OR v.voucher_date >= yr.fy_start)
+                               THEN l.debit::numeric - l.credit::numeric END), 0)::numeric(18,2)::text AS opening,
              coalesce(sum(CASE WHEN v.voucher_date >= ${period.from}::date THEN l.debit::numeric END), 0)::numeric(18,2)::text AS debit,
              coalesce(sum(CASE WHEN v.voucher_date >= ${period.from}::date THEN l.credit::numeric END), 0)::numeric(18,2)::text AS credit,
-             (count(*) FILTER (WHERE v.voucher_date >= ${period.from}::date))::int AS "lineCount"
+             (count(*) FILTER (WHERE v.voucher_date >= ${period.from}::date))::int AS "lineCount",
+             (SELECT fy_start::text FROM yr) AS "yearStart",
+             (count(*) FILTER (WHERE ${nominal}::boolean AND v.voucher_date < yr.fy_start))::int AS "earlierYearsLines"
         FROM app.voucher_lines l
         JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
+        CROSS JOIN yr
        WHERE l.company_id = app.current_company_id() AND l.ledger_id = ${id}::uuid
          AND v.status = 'posted' AND v.voucher_date <= ${period.to}::date`;
     const rows = await tx.$queryRaw<StatementRow[]>`
-      WITH opening AS (
+      WITH yr AS (
+        SELECT max(fy.start_date) AS fy_start FROM app.financial_years fy
+         WHERE fy.company_id = app.current_company_id() AND fy.start_date <= ${period.from}::date
+      ), opening AS (
         SELECT coalesce(sum(l.debit::numeric - l.credit::numeric), 0) AS net
           FROM app.voucher_lines l
           JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
+          CROSS JOIN yr
          WHERE l.company_id = app.current_company_id() AND l.ledger_id = ${id}::uuid
            AND v.status = 'posted' AND v.voucher_date < ${period.from}::date
+           AND (NOT ${nominal}::boolean OR yr.fy_start IS NULL OR v.voucher_date >= yr.fy_start)
       ), lines AS (
         SELECT v.id AS voucher_id, v.voucher_date, v.voucher_type, v.number, v.narration AS voucher_narration,
                l.line_no, l.narration AS line_narration, l.debit::numeric AS debit, l.credit::numeric AS credit
@@ -245,10 +291,44 @@ export async function getLedgerStatement(
       ledger,
       period,
       rows,
-      summary ?? { opening: "0.00", debit: "0.00", credit: "0.00", lineCount: 0 },
+      summary ?? {
+        opening: "0.00",
+        debit: "0.00",
+        credit: "0.00",
+        lineCount: 0,
+        yearStart: null,
+        earlierYearsLines: 0,
+      },
       limit,
     );
   });
+}
+
+type Tx = CompanyContext["tx"];
+
+/** The group tree and the per-ledger sums of a period, as the Trial Balance needs them (shared with the year-end page). */
+async function trialBalanceSums(tx: Tx, period: Period): Promise<{ groups: TbGroup[]; ledgers: TbLedgerSums[] }> {
+  const groups = await tx.$queryRaw<TbGroup[]>`
+    SELECT id::text AS id, parent_id::text AS "parentId", name, nature
+      FROM app.account_groups WHERE company_id = app.current_company_id()
+     ORDER BY lower(name), id`;
+  const ledgers = await tx.$queryRaw<TbLedgerSums[]>`
+    SELECT lg.id::text AS "ledgerId", lg.name, lg.code, lg.group_id::text AS "groupId", lg.is_active AS "isActive",
+           coalesce(sum(CASE WHEN v.voucher_date < ${period.from}::date THEN l.debit::numeric - l.credit::numeric END), 0)::numeric(18,2)::text AS opening,
+           coalesce(sum(CASE WHEN v.voucher_date >= ${period.from}::date THEN l.debit::numeric END), 0)::numeric(18,2)::text AS debit,
+           coalesce(sum(CASE WHEN v.voucher_date >= ${period.from}::date THEN l.credit::numeric END), 0)::numeric(18,2)::text AS credit,
+           (count(*) FILTER (WHERE v.voucher_date >= ${period.from}::date))::int AS "lineCount",
+           coalesce(sum(CASE WHEN v.voucher_date < y.fy_start THEN l.debit::numeric - l.credit::numeric END), 0)::numeric(18,2)::text AS "earlierYears"
+      FROM app.voucher_lines l
+      JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
+      JOIN app.ledgers lg ON lg.company_id = l.company_id AND lg.id = l.ledger_id
+      CROSS JOIN (
+        SELECT max(fy.start_date) AS fy_start FROM app.financial_years fy
+         WHERE fy.company_id = app.current_company_id() AND fy.start_date <= ${period.from}::date
+      ) y
+     WHERE l.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${period.to}::date
+     GROUP BY lg.id, lg.name, lg.code, lg.group_id, lg.is_active`;
+  return { groups, ledgers };
 }
 
 /** `{ from, to }` for a period, or `{ asOn }` for everything up to and including a date (no opening column then). */
@@ -257,7 +337,12 @@ export type TrialBalanceInput = { from: unknown; to: unknown } | { asOn: unknown
 /**
  * Trial Balance for a period: per ledger with activity (or a balance from earlier postings) the opening net, the
  * period's debit and credit totals and the closing balance, nested under the group tree with subtotals, and totals
- * that must agree. Without opening balances and without stock; groups are provisional (CA-05).
+ * that must agree. Balance forward (Q-005, owner rule 2026-12-08): income and expense ledgers open at zero for postings
+ * dated before the financial year the period starts in; their net is ONE line, `broughtForward`. Opening balances are
+ * ordinary posted journals; no stock; groups are provisional (CA-05).
+ *
+ * "The financial year the period starts in" is the latest financial year starting on or before `period.from`; when no
+ * financial year starts that early (for example an "as at" report from the year 2000) nothing is split.
  */
 export async function getTrialBalance(
   user: VerifiedUser,
@@ -267,21 +352,7 @@ export async function getTrialBalance(
   const period = parsePeriod("asOn" in input ? { from: MIN_REPORT_DATE, to: input.asOn } : input);
   if (!period) return null;
   return inReports(user, companyIdHint, async ({ tx }) => {
-    const groups = await tx.$queryRaw<TbGroup[]>`
-      SELECT id::text AS id, parent_id::text AS "parentId", name, nature
-        FROM app.account_groups WHERE company_id = app.current_company_id()
-       ORDER BY lower(name), id`;
-    const ledgers = await tx.$queryRaw<TbLedgerSums[]>`
-      SELECT lg.id::text AS "ledgerId", lg.name, lg.code, lg.group_id::text AS "groupId", lg.is_active AS "isActive",
-             coalesce(sum(CASE WHEN v.voucher_date < ${period.from}::date THEN l.debit::numeric - l.credit::numeric END), 0)::numeric(18,2)::text AS opening,
-             coalesce(sum(CASE WHEN v.voucher_date >= ${period.from}::date THEN l.debit::numeric END), 0)::numeric(18,2)::text AS debit,
-             coalesce(sum(CASE WHEN v.voucher_date >= ${period.from}::date THEN l.credit::numeric END), 0)::numeric(18,2)::text AS credit,
-             (count(*) FILTER (WHERE v.voucher_date >= ${period.from}::date))::int AS "lineCount"
-        FROM app.voucher_lines l
-        JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
-        JOIN app.ledgers lg ON lg.company_id = l.company_id AND lg.id = l.ledger_id
-       WHERE l.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${period.to}::date
-       GROUP BY lg.id, lg.name, lg.code, lg.group_id, lg.is_active`;
+    const { groups, ledgers } = await trialBalanceSums(tx, period);
     return buildTrialBalance(period, groups, ledgers);
   });
 }
@@ -323,10 +394,11 @@ export async function getProfitAndLoss(
 
 /**
  * Balance Sheet as at a date: every POSTED voucher dated up to and including `asOn` (all financial years; opening
- * balances are ordinary posted journals). Assets, liabilities and capital as the group tree plus ONE line for the
- * cumulative profit or loss, because year-end closing is not built (Q-005); Assets = Liabilities and capital is
- * checked. A management view by class, not a statutory format; no stock. `asOn` is untrusted: anything that is not a
- * real date between 2000 and 2100 gives `null`.
+ * balances are ordinary posted journals). Assets, liabilities and capital as the group tree plus TWO lines for the
+ * profit or loss: "brought forward (previous years)" (income minus expenses before the financial year `asOn` falls in)
+ * and "(current year)" (from that year's first day), because year-end is balance forward and posts no closing entry
+ * (Q-005, owner rule 2026-12-08); Assets = Liabilities and capital is checked. A management view by class, not a
+ * statutory format; no stock. `asOn` is untrusted: anything that is not a real date between 2000 and 2100 gives `null`.
  */
 export async function getBalanceSheet(
   user: VerifiedUser,
@@ -345,16 +417,67 @@ export async function getBalanceSheet(
       SELECT lg.id::text AS "ledgerId", lg.name, lg.code, lg.group_id::text AS "groupId", lg.is_active AS "isActive",
              coalesce(sum(l.debit::numeric), 0)::numeric(18,2)::text AS debit,
              coalesce(sum(l.credit::numeric), 0)::numeric(18,2)::text AS credit,
-             count(*)::int AS "lineCount"
+             count(*)::int AS "lineCount",
+             coalesce(sum(CASE WHEN v.voucher_date < y.fy_start THEN l.debit::numeric - l.credit::numeric END), 0)::numeric(18,2)::text AS "earlierYears"
         FROM app.voucher_lines l
         JOIN app.vouchers v ON v.company_id = l.company_id AND v.id = l.voucher_id
         JOIN app.ledgers lg ON lg.company_id = l.company_id AND lg.id = l.ledger_id
+        CROSS JOIN (
+          SELECT max(fy.start_date) AS fy_start FROM app.financial_years fy
+           WHERE fy.company_id = app.current_company_id() AND fy.start_date <= ${asOn}::date
+        ) y
        WHERE l.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${asOn}::date
        GROUP BY lg.id, lg.name, lg.code, lg.group_id, lg.is_active`;
-    const [first] = await tx.$queryRaw<{ firstPostingDate: string | null }[]>`
-      SELECT min(v.voucher_date)::text AS "firstPostingDate"
+    const [first] = await tx.$queryRaw<{ firstPostingDate: string | null; yearStart: string | null }[]>`
+      SELECT min(v.voucher_date)::text AS "firstPostingDate",
+             (SELECT max(fy.start_date)::text FROM app.financial_years fy
+               WHERE fy.company_id = app.current_company_id() AND fy.start_date <= ${asOn}::date) AS "yearStart"
         FROM app.vouchers v
        WHERE v.company_id = app.current_company_id() AND v.status = 'posted' AND v.voucher_date <= ${asOn}::date`;
-    return buildBalanceSheet(asOn, groups, ledgers, first?.firstPostingDate ?? null);
+    return buildBalanceSheet(asOn, groups, ledgers, first?.firstPostingDate ?? null, first?.yearStart ?? null);
+  });
+}
+
+/**
+ * The year-end checklist and the carry-forward preview of ONE financial year (read-only; nothing is posted, the owner's
+ * "balance forward" rule, Q-005). Needs `fy.manage` (the page that offers the lock), and also `vouchers.view` and
+ * `accounts.view` because it shows ledger balances; otherwise `null` (the same as not found, SD-12). `yearId` is a TARGET
+ * (TIR-004): it must be a year of the verified company or the answer is `null`.
+ */
+export async function getYearEndView(
+  user: VerifiedUser,
+  companyIdHint: string,
+  yearId: unknown,
+): Promise<YearEndView | null> {
+  const id = ledgerIdSchema.safeParse(yearId);
+  if (!id.success) return null;
+  const target = id.data.toLowerCase();
+  return readInCompany(user, companyIdHint, "fy.manage", async ({ tx, permissions }) => {
+    if (!permissions.has("vouchers.view") || !permissions.has("accounts.view")) return null;
+    const [year] = await tx.$queryRaw<YearEndYear[]>`
+      SELECT id::text AS id, label, start_date::text AS "startDate", end_date::text AS "endDate", status,
+             status_reason AS "statusReason"
+        FROM app.financial_years
+       WHERE company_id = app.current_company_id() AND id = ${target}::uuid`;
+    if (!year) return null;
+    const [next] = await tx.$queryRaw<YearEndNextYear[]>`
+      SELECT id::text AS id, label, start_date::text AS "startDate", end_date::text AS "endDate"
+        FROM app.financial_years
+       WHERE company_id = app.current_company_id() AND start_date = ${year.endDate}::date + 1`;
+    const [counts] = await tx.$queryRaw<{ draftVouchers: number; draftInvoices: number }[]>`
+      SELECT (count(*) FILTER (WHERE v.voucher_type NOT IN ('sales', 'purchase')))::int AS "draftVouchers",
+             (count(*) FILTER (WHERE v.voucher_type IN ('sales', 'purchase')))::int AS "draftInvoices"
+        FROM app.vouchers v
+       WHERE v.company_id = app.current_company_id() AND v.status = 'draft'
+         AND v.voucher_date BETWEEN ${year.startDate}::date AND ${year.endDate}::date`;
+    const { groups, ledgers } = await trialBalanceSums(tx, { from: year.startDate, to: year.endDate });
+    return buildYearEnd({
+      year,
+      nextYear: next ?? null,
+      draftVouchers: counts?.draftVouchers ?? 0,
+      draftInvoices: counts?.draftInvoices ?? 0,
+      groups,
+      ledgers,
+    });
   });
 }

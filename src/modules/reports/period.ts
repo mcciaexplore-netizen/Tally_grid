@@ -112,6 +112,19 @@ export function matchingYearId(years: readonly ReportYear[], period: Period | nu
   return years.find((y) => y.startDate === period.from && y.endDate === period.to)?.id ?? "";
 }
 
+/**
+ * `iso` moved by `days` calendar days (negative = earlier), as `YYYY-MM-DD`. Integer arithmetic in UTC, so it never
+ * depends on the machine's time zone; `null` when `iso` is not a real report date or the result leaves 2000..2100.
+ */
+export function addDays(iso: string, days: number): string | null {
+  if (!isReportDate(iso) || !Number.isInteger(days)) return null;
+  const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
+  const moved = new Date(Date.UTC(y, m - 1, d + days));
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const out = `${moved.getUTCFullYear()}-${pad(moved.getUTCMonth() + 1)}-${pad(moved.getUTCDate())}`;
+  return isReportDate(out) ? out : null;
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "2026-04-01" -> "1 Apr 2026". Pure string work; anything that is not a date is returned as it is. */

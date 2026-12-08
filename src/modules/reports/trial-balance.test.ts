@@ -129,6 +129,94 @@ describe("buildTrialBalance on the demo books", () => {
   });
 });
 
+describe("buildTrialBalance: balance forward across the financial-year boundary", () => {
+  // Year 2 (2026-04-01 to 2027-03-31). Year 1 left: bank 87,999.50 Dr, cash 30,000 Dr, capital 100,000 Cr, and nominal
+  // postings of year 1: sales 30,000 Cr and rent 12,000.50 Dr (so earlierYears carries -30,000.00 and 12,000.50).
+  const rows: TbLedgerSums[] = [
+    sums("l-bank", "Bank", "g-bank", "50000.00", "0.00", { opening: "87999.50" }),
+    sums("l-cash", "Cash", "g-cash", "0.00", "3120.00", { opening: "30000.00" }),
+    sums("l-cap", "Capital", "g-cap", "0.00", "0.00", { opening: "-100000.00", lineCount: 0 }),
+    sums("l-sales", "Sales", "g-sales", "0.00", "50000.00", { opening: "-30000.00", earlierYears: "-30000.00" }),
+    sums("l-rent", "Rent", "g-exp", "0.00", "0.00", { opening: "12000.50", earlierYears: "12000.50", lineCount: 0 }),
+    sums("l-power", "Electricity", "g-exp", "3120.00", "0.00"),
+  ];
+  const tb = buildTrialBalance(period, groups, rows);
+  const row = (id: string) => tb.rows.find((r) => r.kind === "ledger" && r.id === id);
+
+  it("real ledgers carry their balance; income and expense ledgers open at zero", () => {
+    expect(row("l-bank")?.opening).toBe("87999.50");
+    expect(row("l-cash")?.opening).toBe("30000.00");
+    expect(row("l-cap")?.opening).toBe("-100000.00");
+    expect(row("l-sales")?.opening).toBe("0.00");
+    expect(row("l-sales")?.closing).toBe("-50000.00"); // only this year's sales
+    expect(row("l-power")?.opening).toBe("0.00");
+  });
+
+  it("the profit of earlier years is ONE separate figure (credit = negative), not a row of the tree", () => {
+    expect(tb.broughtForward).toBe("-17999.50"); // 30,000 Cr less 12,000.50 Dr
+    expect(tb.rows.some((r) => r.name.startsWith("Profit and loss"))).toBe(false);
+  });
+
+  it("a nominal ledger with no activity in the period and only earlier-year postings is not shown", () => {
+    expect(row("l-rent")).toBeUndefined();
+    expect(tb.ledgerCount).toBe(5);
+  });
+
+  it("the opening and closing columns still agree because the brought-forward line is in the totals", () => {
+    expect(tb.totals.openingDebit).toBe("117999.50"); // 87,999.50 + 30,000
+    expect(tb.totals.openingCredit).toBe("117999.50"); // capital 100,000 + the brought-forward profit 17,999.50
+    expect(tb.totals.debit).toBe("53120.00");
+    expect(tb.totals.credit).toBe("53120.00");
+    expect(tb.totals.closingDebit).toBe("167999.50"); // bank 137,999.50 + cash 26,880 + electricity 3,120
+    expect(tb.totals.closingCredit).toBe("167999.50"); // capital 100,000 + sales 50,000 + brought forward 17,999.50
+    expect(tb.agree).toBe(true);
+  });
+
+  it("a period inside the same year keeps this year's earlier postings as opening (only earlier YEARS are left out)", () => {
+    // From 2026-07-01: Sales had 20,000 Cr between 1 April and 30 June of the same year (inside opening), 30,000 Cr in year 1.
+    const mid = buildTrialBalance({ from: "2026-07-01", to: "2026-09-30" }, groups, [
+      sums("l-bank", "Bank", "g-bank", "10000.00", "0.00", { opening: "150000.00" }),
+      sums("l-cap", "Capital", "g-cap", "0.00", "0.00", { opening: "-100000.00", lineCount: 0 }),
+      sums("l-sales", "Sales", "g-sales", "0.00", "10000.00", { opening: "-50000.00", earlierYears: "-30000.00" }),
+    ]);
+    expect(mid.rows.find((r) => r.id === "l-sales")?.opening).toBe("-20000.00");
+    expect(mid.broughtForward).toBe("-30000.00");
+    expect(mid.agree).toBe(true);
+  });
+
+  it("a loss of earlier years is a debit (positive) brought-forward line", () => {
+    const loss = buildTrialBalance(period, groups, [
+      sums("l-bank", "Bank", "g-bank", "0.00", "0.00", { opening: "-500.00", lineCount: 0 }),
+      sums("l-cap", "Capital", "g-cap", "0.00", "0.00", { opening: "-1000.00", lineCount: 0 }),
+      sums("l-rent", "Rent", "g-exp", "0.00", "0.00", { opening: "1500.00", earlierYears: "1500.00", lineCount: 0 }),
+    ]);
+    expect(loss.broughtForward).toBe("1500.00");
+    expect(loss.totals.openingDebit).toBe("1500.00");
+    expect(loss.totals.openingCredit).toBe("1500.00");
+    expect(loss.agree).toBe(true);
+  });
+
+  it("an asset or liability ledger's earlierYears is ignored; with no earlier years the line is 0.00", () => {
+    const only = buildTrialBalance(period, groups, [
+      sums("l-bank", "Bank", "g-bank", "100.00", "0.00", { opening: "50.00", earlierYears: "50.00" }),
+      sums("l-cap", "Capital", "g-cap", "0.00", "100.00", { opening: "-50.00", earlierYears: "-50.00" }),
+    ]);
+    expect(only.rows.find((r) => r.id === "l-bank")?.opening).toBe("50.00");
+    expect(only.broughtForward).toBe("0.00");
+    expect(buildTrialBalance(period, groups, demo).broughtForward).toBe("0.00");
+  });
+
+  it("is exact where floating point is not", () => {
+    const exact = buildTrialBalance(period, groups, [
+      sums("l-a", "A", "g-bank", "0.00", "0.00", { opening: "0.30", lineCount: 0 }),
+      sums("l-s", "S", "g-sales", "0.00", "0.00", { opening: "-0.10", earlierYears: "-0.10", lineCount: 0 }),
+      sums("l-t", "T", "g-sales", "0.00", "0.00", { opening: "-0.20", earlierYears: "-0.20", lineCount: 0 }),
+    ]);
+    expect(exact.broughtForward).toBe("-0.30");
+    expect(exact.agree).toBe(true);
+  });
+});
+
 describe("buildTrialBalance edge cases", () => {
   it("is empty and agrees when nothing was posted", () => {
     const tb = buildTrialBalance(period, groups, []);

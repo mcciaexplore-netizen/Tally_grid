@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Money } from "@/lib/money";
-import { AS_ON_MESSAGE, buildBalanceSheet, PROFIT_LOSS_LINE_LABEL, readAsOnParam } from "./balance-sheet";
+import {
+  AS_ON_MESSAGE,
+  buildBalanceSheet,
+  PROFIT_LOSS_BROUGHT_FORWARD_LABEL,
+  PROFIT_LOSS_CURRENT_LABEL,
+  readAsOnParam,
+} from "./balance-sheet";
 import type { LedgerPostings } from "./profit-loss";
 import type { TbGroup } from "./trial-balance";
 
@@ -81,14 +87,104 @@ describe("buildBalanceSheet on the demo books", () => {
     expect(bs.asOn).toBe(asOn);
   });
 
-  it("the label of the closing-stand-in line is exact", () => {
-    expect(PROFIT_LOSS_LINE_LABEL).toBe(
-      "Profit and loss account (not yet transferred to capital: year-end closing is not built)",
-    );
+  it("the labels of the two profit and loss lines are exact", () => {
+    expect(PROFIT_LOSS_BROUGHT_FORWARD_LABEL).toBe("Profit and loss account brought forward (previous years)");
+    expect(PROFIT_LOSS_CURRENT_LABEL).toBe("Profit and loss account (current year)");
+  });
+
+  it("in a single financial year nothing is brought forward: the current-year line is the whole result", () => {
+    expect(bs.profitAndLossBroughtForward).toBe("0.00");
+    expect(bs.profitAndLossBroughtForwardResult).toBe("nil");
+    expect(bs.profitAndLossCurrent).toBe("33979.50");
+    expect(bs.profitAndLossCurrentResult).toBe("profit");
+    expect(bs.yearStart).toBeNull();
+    expect(bs.previousYearsEnd).toBeNull();
   });
 
   it("is JSON-serialisable", () => {
     expect(JSON.parse(JSON.stringify(bs))).toEqual(bs);
+  });
+});
+
+describe("balance forward across a financial-year boundary", () => {
+  // Year 1 (before 2026-04-01): capital 100,000 into the bank, sales 30,000 in cash, rent 12,000.50 from the bank.
+  // Year 2 (from 2026-04-01): sales 50,000 into the bank, electricity 3,120 paid in cash.
+  const yearStart = "2026-04-01";
+  const books: LedgerPostings[] = [
+    posting("l-bank", "Bank", "g-bank", "150000.00", "12000.50"), // capital + year-2 sales, less rent
+    posting("l-cash", "Cash", "g-cash", "30000.00", "3120.00"),
+    posting("l-cap", "Capital", "g-cap", "0.00", "100000.00"),
+    // earlierYears = net (Dr - Cr) of the lines before the year: sales 30,000 Cr = -30,000; rent 12,000.50 Dr
+    posting("l-sales", "Sales", "g-sales", "0.00", "80000.00", { earlierYears: "-30000.00" }),
+    posting("l-rent", "Rent", "g-exp", "12000.50", "0.00", { earlierYears: "12000.50" }),
+    posting("l-power", "Electricity", "g-exp", "3120.00", "0.00"), // only this year: earlierYears absent
+  ];
+  const bs = buildBalanceSheet("2026-12-31", groups, books, "2025-04-01", yearStart);
+
+  it("splits the cumulative result into the earlier years' result and the current year's, which add up", () => {
+    expect(bs.profitAndLossBroughtForward).toBe("17999.50"); // 30,000 - 12,000.50
+    expect(bs.profitAndLossBroughtForwardResult).toBe("profit");
+    expect(bs.profitAndLossCurrent).toBe("46880.00"); // 50,000 - 3,120
+    expect(bs.profitAndLossCurrentResult).toBe("profit");
+    expect(bs.profitAndLoss).toBe("64879.50");
+    expect(Money.parse(bs.profitAndLossBroughtForward).add(Money.parse(bs.profitAndLossCurrent)).toString()).toBe(
+      bs.profitAndLoss,
+    );
+  });
+
+  it("Assets = Liabilities and capital with both lines, and the totals are unchanged by the split", () => {
+    expect(bs.assetsTotal).toBe("164879.50"); // 137,999.50 + 26,880
+    expect(bs.liabilities.total).toBe("100000.00");
+    expect(bs.liabilitiesAndCapitalTotal).toBe("164879.50");
+    expect(bs.difference).toBe("0.00");
+    expect(bs.agree).toBe(true);
+    // No financial year known: the database reports no earlier-year net, so nothing is split.
+    const unsplit = buildBalanceSheet(
+      "2026-12-31",
+      groups,
+      books.map((l) => ({ ...l, earlierYears: "0.00" })),
+      "2025-04-01",
+      null,
+    );
+    expect(unsplit.liabilitiesAndCapitalTotal).toBe(bs.liabilitiesAndCapitalTotal);
+    expect(unsplit.profitAndLossBroughtForward).toBe("0.00");
+    expect(unsplit.profitAndLossCurrent).toBe("64879.50");
+  });
+
+  it("knows where each line starts and ends", () => {
+    expect(bs.yearStart).toBe("2026-04-01");
+    expect(bs.previousYearsEnd).toBe("2026-03-31");
+    expect(bs.firstPostingDate).toBe("2025-04-01");
+  });
+
+  it("a loss of earlier years is a negative (contra) brought-forward line and the sheet still agrees", () => {
+    const loss = buildBalanceSheet(
+      "2027-03-31",
+      groups,
+      [
+        posting("l-bank", "Bank", "g-bank", "1000.00", "1600.00"),
+        posting("l-cap", "Capital", "g-cap", "0.00", "1000.00"),
+        posting("l-rent", "Rent", "g-exp", "1600.00", "0.00", { earlierYears: "1600.00" }),
+      ],
+      null,
+      "2026-04-01",
+    );
+    expect(loss.profitAndLossBroughtForward).toBe("-1600.00");
+    expect(loss.profitAndLossBroughtForwardResult).toBe("loss");
+    expect(loss.profitAndLossCurrent).toBe("0.00");
+    expect(loss.agree).toBe(true);
+  });
+
+  it("an asset or liability ledger's earlierYears is ignored (only income and expense ledgers use it)", () => {
+    const same = buildBalanceSheet(
+      "2026-12-31",
+      groups,
+      books.map((l) => (l.ledgerId === "l-bank" ? { ...l, earlierYears: "99999.00" } : l)),
+      null,
+      yearStart,
+    );
+    expect(same.profitAndLossBroughtForward).toBe(bs.profitAndLossBroughtForward);
+    expect(same.assetsTotal).toBe(bs.assetsTotal);
   });
 });
 
